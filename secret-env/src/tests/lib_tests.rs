@@ -320,3 +320,73 @@ fn a_cancel_is_answered_aborted() {
         busbar_contract::abi::secret::cancel::ABORTED
     );
 }
+
+/// The map-free reading of a reference's raw settings answers exactly what the SDK's map then
+/// [`reference_key`] answer: the same name, or the same refusal kind and text, for every shape.
+#[test]
+fn the_borrowed_reference_reading_matches_the_map_reading_for_every_shape() {
+    use busbar_contract::abi::sdk::secret::settings_of;
+    let corpus: &[&[u8]] = &[
+        br#"{"key":"MY_VAR"}"#,
+        br#" { "key" : "MY_VAR" } "#,
+        br#"{"key":"MY_VAR"}"#,
+        br#"{"key":"MY_VAR"}"#,
+        br#"{"key":"A","key":"B"}"#,
+        br#"{"key":1,"key":"B"}"#,
+        br#"{"key":"A","key":1}"#,
+        br#"{"key":"A","other":1}"#,
+        br#"{"zeta":1,"alpha":2,"key":"A"}"#,
+        br#"{"key":"A=B"}"#,
+        br#"{"key":"A\u0000B"}"#,
+        br#"{"key":"=x"}"#,
+        br#"{"key":"  "}"#,
+        br#"{"key":""}"#,
+        br#"{"key":null}"#,
+        br#"{"key":["A"]}"#,
+        br#"{"key":{"x":"A"}}"#,
+        br#"{}"#,
+        b"",
+        b"[]",
+        b"\"key\"",
+        b"null",
+        br#"{"key":"A"} x"#,
+        br#"{"key":"A",}"#,
+        br#"{"key":"A""#,
+        br#"{"key":"\ud800"}"#,
+        b"{\"key\":\"\xff\"}",
+        b"{\"key\":\"p\\u00e4ss\"}",
+        br#"{"key":"A","x":1e400}"#,
+    ];
+    for bytes in corpus {
+        let map = settings_of(bytes).and_then(|s| reference_key(&s).map(str::to_owned));
+        let fast = reference(bytes).map(std::borrow::Cow::into_owned);
+        match (map, fast) {
+            (Ok(a), Ok(b)) => assert_eq!(a, b, "{:?}", String::from_utf8_lossy(bytes)),
+            (Err(a), Err(b)) => {
+                assert_eq!(a.kind, b.kind, "{:?}", String::from_utf8_lossy(bytes));
+                assert_eq!(a.message, b.message, "{:?}", String::from_utf8_lossy(bytes));
+            }
+            (a, b) => panic!(
+                "{:?}: map {:?} vs borrowed {:?}",
+                String::from_utf8_lossy(bytes),
+                a.map_err(|e| e.message),
+                b.map_err(|e| e.message)
+            ),
+        }
+    }
+}
+
+/// The request path's plain `{"key":"VAR"}` is read without copying the name: it is borrowed
+/// from the settings bytes themselves.
+#[test]
+fn a_plain_reference_borrows_its_name_from_the_settings_bytes() {
+    let bytes = br#"{"key":"MY_VAR"}"#;
+    match reference(bytes).expect("names MY_VAR") {
+        std::borrow::Cow::Borrowed(name) => {
+            assert_eq!(name, "MY_VAR");
+            let range = bytes.as_ptr_range();
+            assert!(range.contains(&name.as_ptr()), "borrowed from the bytes");
+        }
+        std::borrow::Cow::Owned(name) => panic!("copied {name:?}"),
+    }
+}
