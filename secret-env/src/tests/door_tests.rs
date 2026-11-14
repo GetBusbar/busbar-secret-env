@@ -11,7 +11,6 @@ use busbar_contract::abi::mechanism::door::{
 };
 
 /// `s` is present and spells exactly `text`.
-#[allow(unsafe_code)]
 fn names(s: AbiStr, text: &str) -> bool {
     // SAFETY: every `AbiStr` here was built by `rewrite` from a `'static` str.
     !s.is_absent() && unsafe { s.bytes() } == text.as_bytes()

@@ -5,7 +5,6 @@
 //! An unregistered copy is out of scope: finding one would read memory the probe cannot prove is
 //! initialized.
 
-#[allow(unsafe_code)]
 #[path = "wipe_probe.rs"]
 mod probe;
 
@@ -69,7 +68,6 @@ fn a_refused_non_utf8_value_is_wiped_before_it_is_freed() {
     report.assert_wiped(&["environment value"]);
 }
 
-#[allow(unsafe_code)]
 fn resolve_through_the_actual_door(
     settings: &[u8],
     buffer: &mut [u8],

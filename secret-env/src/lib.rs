@@ -5,7 +5,6 @@
 //! ABI (`busbar_contract::abi::secret`): the logic and its door ([`door::door`]).
 
 #![cfg_attr(not(test), forbid(unsafe_code))]
-#![cfg_attr(test, deny(unsafe_code))]
 
 use std::borrow::Cow;
 
