@@ -122,8 +122,11 @@ fn env_whitespace_only_name_is_rejected() {
     }
 }
 
+/// Pins what the SOURCE returns through SecretRows for a whitespace-only value: its bytes, unchanged.
+/// This is not what Busbar admits: the product refuses a whitespace-only secret in the kernel
+/// (core `crates/busbar-kernel/tests/linked_blank_secret.rs`, D-blank-secrets).
 #[test]
-fn resolve_linked_env_whitespace_only_value_resolves_as_1_5_5_did() {
+fn resolve_linked_env_source_returns_whitespace_only_value_unchanged() {
     for blank in ["   ", "\t", "\n\n", " \t\r\n "] {
         let var = unique("ENV_BLANK");
         std::env::set_var(&var, blank);
