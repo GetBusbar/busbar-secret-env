@@ -26,10 +26,6 @@ pub use busbar_secret_env::{door, DECLARES, MACRO_DOOR, NAME};
         clippy::allow_attributes_without_reason
     )
 )]
-#[expect(
-    unsafe_code,
-    reason = "boot: export_door! emits the one #[no_mangle] symbol"
-)]
 mod exported {
     busbar_contract::export_door!(busbar_secret_env::door);
 }
