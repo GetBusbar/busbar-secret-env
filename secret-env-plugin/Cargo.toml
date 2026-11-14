@@ -41,3 +41,7 @@ workspace = true
 
 [package.metadata.busbar.test-artifacts]
 cdylib = ["BUSBAR_TEST_SECRET_ENV_CDYLIB", "BUSBAR_BOOTSTRAP_TEST_SECRET_PLUGIN"]
+
+[[bench]]
+name = "resolve"
+harness = false

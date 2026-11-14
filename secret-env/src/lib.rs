@@ -7,6 +7,8 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
 #![cfg_attr(test, deny(unsafe_code))]
 
+use std::borrow::Cow;
+
 use busbar_contract::abi::sdk::cred::Held;
 use busbar_contract::secret::{SecretModuleError, SecretResult};
 
@@ -51,11 +53,102 @@ pub const DECLARES: &str = include_str!("../declares.json");
 /// INVALID for a missing, blank, `=`/NUL-containing or extra setting, a non-UTF-8 value or an
 /// empty value; NOT_FOUND for an unset variable. No refusal carries the value: a name is shown
 /// escaped, and a `key` is shown only up to its first `=` or NUL.
+#[cfg(test)]
 pub(crate) fn resolve(
     settings: &serde_json::Map<String, serde_json::Value>,
 ) -> SecretResult<Held<Vec<u8>>> {
     let var = reference_key(settings)?;
     resolve_variable(var)
+}
+
+/// The variable a reference's raw settings bytes name, judged exactly as
+/// [`busbar_contract::abi::sdk::secret::settings_of`] then [`reference_key`] judge them.
+///
+/// The request path's shape, `{"key":"VAR"}`, is read straight off the bytes by serde_json's own
+/// parser into a name borrowed from them: no map, no key or value `String`, nothing copied (an
+/// escaped name is the one owned case). Every other shape (no settings, another key, a non-string
+/// `key`, malformed JSON) takes the SDK's map and [`reference_key`] unchanged, so its answer and
+/// refusal text are theirs, byte for byte.
+///
+/// # Errors
+/// As [`settings_of`](busbar_contract::abi::sdk::secret::settings_of) and [`reference_key`].
+pub(crate) fn reference(bytes: &[u8]) -> SecretResult<Cow<'_, str>> {
+    if let Some(var) = sole_key(bytes) {
+        checked_name(&var)?;
+        return Ok(var);
+    }
+    let settings = busbar_contract::abi::sdk::secret::settings_of(bytes)?;
+    reference_key(&settings).map(|var| Cow::Owned(var.to_owned()))
+}
+
+/// `bytes` as exactly one JSON object whose every member is `"key"` with a string value (the last
+/// one when repeated, as serde_json's map keeps it): that string. `None` for any other input.
+fn sole_key(bytes: &[u8]) -> Option<Cow<'_, str>> {
+    use serde::de::{Deserializer as _, Error as _, MapAccess, Visitor};
+    use std::fmt;
+
+    /// A map key: whether it is exactly [`KEY`] (compared in place, never copied).
+    struct IsKey;
+    impl Visitor<'_> for IsKey {
+        type Value = bool;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a string key")
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<bool, E> {
+            Ok(v == KEY)
+        }
+    }
+    impl<'de> serde::de::DeserializeSeed<'de> for IsKey {
+        type Value = bool;
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<bool, D::Error> {
+            d.deserialize_str(self)
+        }
+    }
+
+    /// A string value, borrowed from the input when it holds no escape.
+    struct Text;
+    impl<'de> Visitor<'de> for Text {
+        type Value = Cow<'de, str>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a string")
+        }
+        fn visit_borrowed_str<E: serde::de::Error>(self, v: &'de str) -> Result<Self::Value, E> {
+            Ok(Cow::Borrowed(v))
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(Cow::Owned(v.to_owned()))
+        }
+    }
+    impl<'de> serde::de::DeserializeSeed<'de> for Text {
+        type Value = Cow<'de, str>;
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_str(self)
+        }
+    }
+
+    /// The object: every member `"key"` with a string, at least one.
+    struct Sole;
+    impl<'de> Visitor<'de> for Sole {
+        type Value = Cow<'de, str>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an object naming only settings.key")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut var = None;
+            while let Some(is_key) = map.next_key_seed(IsKey)? {
+                if !is_key {
+                    return Err(A::Error::custom("another setting"));
+                }
+                var = Some(map.next_value_seed(Text)?);
+            }
+            var.ok_or_else(|| A::Error::custom("no settings.key"))
+        }
+    }
+
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    let var = de.deserialize_map(Sole).ok()?;
+    de.end().ok()?;
+    Some(var)
 }
 
 pub(crate) fn reference_key(
@@ -68,16 +161,20 @@ pub(crate) fn reference_key(
              settings.key (fail-closed)"
         )));
     }
-    let var = match settings.get(KEY).and_then(|v| v.as_str()) {
-        Some(v) if !v.trim().is_empty() => v,
-        _ => {
-            return Err(SecretModuleError::invalid(
-                "secret module 'env' requires settings.key naming the environment variable \
-                 (e.g. `{ env: MY_VAR }` or `{ module: env, settings: { key: MY_VAR } }`)",
-            ))
-        }
+    let Some(var) = settings.get(KEY).and_then(|v| v.as_str()) else {
+        return Err(missing_key());
     };
-    if let Some(at) = var.find(['=', '\0']) {
+    checked_name(var)?;
+    Ok(var)
+}
+
+/// `var` (a non-blank `settings.key`) as an environment variable name: no `=` or NUL.
+fn checked_name(var: &str) -> SecretResult<()> {
+    if var.trim().is_empty() {
+        return Err(missing_key());
+    }
+    // `=` and NUL are ASCII, so a byte scan finds the same (char-boundary) index as `find`.
+    if let Some(at) = var.bytes().position(|b| b == b'=' || b == 0) {
         let name = var[..at].escape_debug();
         let stop = if var[at..].starts_with('=') {
             "="
@@ -89,18 +186,25 @@ pub(crate) fn reference_key(
              variable name (contains '=' or NUL; fail-closed)"
         )));
     }
-    Ok(var)
+    Ok(())
 }
 
-fn resolve_variable(name: &str) -> SecretResult<Held<Vec<u8>>> {
-    let var = name.escape_debug();
-    let unset = || {
-        SecretModuleError::not_found(format!(
-            "secret env:{var} cannot resolve: environment variable '{var}' is unset"
-        ))
-    };
+/// The refusal of a reference with no (or a blank, or a non-string) `settings.key`.
+fn missing_key() -> SecretModuleError {
+    SecretModuleError::invalid(
+        "secret module 'env' requires settings.key naming the environment variable \
+         (e.g. `{ env: MY_VAR }` or `{ module: env, settings: { key: MY_VAR } }`)",
+    )
+}
+
+pub(crate) fn resolve_variable(name: &str) -> SecretResult<Held<Vec<u8>>> {
+    // Escaped only on a refusal: a resolve that succeeds never builds the shown name.
+    let var = || name.escape_debug();
     let Some(value) = std::env::var_os(name) else {
-        return Err(unset());
+        let var = var();
+        return Err(SecretModuleError::not_found(format!(
+            "secret env:{var} cannot resolve: environment variable '{var}' is unset"
+        )));
     };
     let bytes = value.into_encoded_bytes();
     #[cfg(test)]
@@ -108,11 +212,13 @@ fn resolve_variable(name: &str) -> SecretResult<Held<Vec<u8>>> {
     let text = std::str::from_utf8(&bytes).is_ok();
     let held = Held::new(bytes);
     if !text {
+        let var = var();
         return Err(SecretModuleError::invalid(format!(
             "secret env:{var} cannot resolve: environment variable '{var}' is not valid UTF-8"
         )));
     }
     if held.is_empty() {
+        let var = var();
         return Err(SecretModuleError::invalid(format!(
             "secret env:{var} resolved to an EMPTY value; a secret must be non-empty \
              (fail-closed)"
