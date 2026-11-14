@@ -23,7 +23,7 @@ Configured under the `env` module name. A secret reference is `{ env: MY_VAR }`,
 `{ module: env, settings: { key: ... } }`; it resolves to the environment variable named by `key`, byte for byte (untrimmed).
 
 A reference names `key` and nothing else: a missing or blank `key`, or one containing `=` or NUL (not a valid variable name), fails INVALID, and so does
-any other setting, named in the refusal. An unset variable fails NOT_FOUND ("is unset"); a non-UTF-8 or empty one fails INVALID. The value is read into a wiped buffer, and a refused value is wiped as it drops. No refusal carries the secret.
+any other setting, named in the refusal. An unset variable fails NOT_FOUND ("is unset"); a non-UTF-8 or empty one fails INVALID; a whitespace-only value is returned as read; Busbar refuses it at admission. The value is read into a wiped buffer, and a refused value is wiped as it drops. No refusal carries the secret.
 
 The source takes no instance settings (`secrets.env.settings`): none or `{}` opens it, and any
 setting is refused naming it, at `validate`, `open` and `refresh` alike.
