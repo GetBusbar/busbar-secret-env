@@ -194,6 +194,7 @@ version = "1.6.0"
 dependencies = [
  "busbar-contract",
  "jsonschema",
+ "serde",
  "serde_json",
 ]
 
