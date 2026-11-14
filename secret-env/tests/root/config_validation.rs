@@ -107,7 +107,7 @@ fn test_validate_secret_module_resolvability() {
 #[test]
 fn test_validate_rejects_empty_canonical_builtin_secret_ref() {
     let empty_env: config::SecretRef =
-        busbar_contract::yaml::from_str("{ module: env, settings: { key: \"\" } }")
+        serde_yaml::from_str("{ module: env, settings: { key: \"\" } }")
             .expect("canonical empty-key env ref deserializes (the guard is sugar-only)");
     assert_eq!(
         empty_env,
@@ -129,7 +129,7 @@ fn test_validate_rejects_empty_canonical_builtin_secret_ref() {
     );
 
     let good: config::SecretRef =
-        busbar_contract::yaml::from_str("{ module: env, settings: { key: REAL_KEY } }")
+        serde_yaml::from_str("{ module: env, settings: { key: REAL_KEY } }")
             .expect("canonical non-empty env ref deserializes");
     let mut providers = HashMap::new();
     let mut p = make_provider(proto_a(), "https://api.acme.example.com", "IGNORED");
