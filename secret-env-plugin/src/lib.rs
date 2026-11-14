@@ -8,7 +8,7 @@
 
 pub use busbar_secret_env::{door, DECLARES, MACRO_DOOR, NAME};
 
-/// The exported door, behind `dropped-in` (the cdylib build only): the macro's `#[no_mangle]` symbol is
-/// the one `unsafe` exemption.
+// The exported door, behind `dropped-in` (the cdylib build only): the macro's `#[no_mangle]` symbol is
+// the one `unsafe` exemption.
 #[cfg(feature = "dropped-in")]
 busbar_contract::export_door!(busbar_secret_env::door);
