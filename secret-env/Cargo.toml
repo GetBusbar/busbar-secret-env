@@ -27,7 +27,10 @@ workspace = true
 
 [dev-dependencies]
 jsonschema = { workspace = true }
+# `test-seal`: `services::test_caller_binding()`, which the wipe tests' test host is built with.
 busbar-contract = { workspace = true, features = ["test-seal"] }
+# The wipe tests (src/tests/wiping_tests.rs): the `Watch` allocator row and the safe test host.
+busbar-plugin-test = { workspace = true }
 
 # Owner test sources consumed only by the assembly test harness.
 [package.metadata.busbar.test-sources]

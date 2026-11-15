@@ -52,9 +52,16 @@ rc_buffer = "deny"
 large_stack_arrays = "deny"
 large_futures = "deny"
 
+# Template check 4 (SDK-SAFE-TEST-HOST r7 10.6): the member features that exist only for tests. None does
+# (`dropped-in` is the shipped cdylib's door export).
+[workspace.metadata.busbar]
+test-only-features = []
+
 [workspace.dependencies]
 busbar-contract = { git = "https://github.com/GetBusbar/busbar", rev = "dee8d92de9979c35756184bf5b430ebf5d9c3c16" }
 busbar-plugin-loader = { git = "https://github.com/GetBusbar/busbar", rev = "dee8d92de9979c35756184bf5b430ebf5d9c3c16" }
+# The plugin test facade (SDK-SAFE-TEST-HOST): the tests' one way to load and drive this plugin, dev-only.
+busbar-plugin-test = { git = "https://github.com/GetBusbar/busbar", rev = "dee8d92de9979c35756184bf5b430ebf5d9c3c16" }
 # busbar's root [workspace.dependencies], third-party rows, at 767e236d8b98e04805366b11dac31446d7723dba
 arc-swap = "1"
 async-trait = "0.1"
