@@ -18,7 +18,7 @@ use busbar_plugin_abi::fail::{refused, Fail};
 use busbar_plugin_abi::host::Host;
 use busbar_plugin_abi::need::ChainBytes;
 use busbar_plugin_abi::plugin::{Describe, Endpoints, Open};
-use busbar_plugin_abi::records::{Reply, Writer};
+use busbar_plugin_abi::records::{tag, Records, Reply, Writer};
 use busbar_plugin_abi::{secret, Secret};
 use sonic_rs::JsonValueTrait;
 use zeroize::Zeroizing;
@@ -85,12 +85,23 @@ impl Open for Env {
 impl Secret for Env {
     /// `reference` is the reference's `settings` (`{"key":"VAR"}`): VALUE with the variable's bytes.
     async fn resolve(&self, _h: &'static Host, reference: ChainBytes) -> Result<Reply, Fail> {
-        let value = reference.with(resolve)?;
+        let value = reference.with(|request| resolve(settings(request)))?;
         value_reply(&value)
     }
 }
 
 busbar_plugin_abi::plugin!(Secret, Env, former_names: "env");
+
+/// The reference's `settings` object inside a resolve request: the request is one CONFIG record whose body is
+/// the object (IF 8.2, the loader's `encode_reference`), not the bare object. No leading CONFIG record is no
+/// settings at all, which the callers refuse (fail-closed).
+fn settings(request: &[u8]) -> &[u8] {
+    Records::new(request)
+        .next()
+        .and_then(Result::ok)
+        .filter(|rec| rec.tag == tag::CONFIG)
+        .map_or(&b""[..], |rec| rec.body)
+}
 
 /// The one VALUE record the host copies out and wipes. The Reply is sized up front, so it never grows (a growth
 /// would leave an unwiped copy behind).
