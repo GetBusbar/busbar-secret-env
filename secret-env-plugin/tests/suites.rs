@@ -12,6 +12,9 @@ use busbar_plugin_test::FakeNeeds;
 
 const HIT: &str = "BUSBAR_SECRET_ENV_SUITE_HIT";
 const VALUE: &[u8] = b"suite-secret-material";
+/// A variable no environment sets: a reference well-formed for this plugin that names nothing, which the suite
+/// requires to be REFUSED R_NOT_FOUND.
+const ABSENT: &[u8] = br#"{"key":"BUSBAR_SECRET_ENV_SUITE_NO_SUCH_SECRET_7F3A"}"#;
 
 #[test]
 fn the_secret_suite_passes_over_the_linked_plugin() {
@@ -22,6 +25,7 @@ fn the_secret_suite_passes_over_the_linked_plugin() {
         b"{}",
         FakeNeeds::new(),
         &[(reference.as_bytes(), VALUE)],
+        &[ABSENT],
     );
     std::env::remove_var(HIT);
 }
