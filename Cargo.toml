@@ -5,8 +5,8 @@
 #
 # One repo per plugin, every repo a twin: this workspace is exactly two crates, the logic (the rlib a
 # busbar build links) and the thin cdylib that packages it as a droppable `kind: secret` plugin
-# (crate `busbar-secret-env-plugin`). Its runtime busbar dependency is busbar-contract; busbar-plugin-loader
-# is dev-only for ordinary linked and dropped-in tests. All Git dependencies on
+# (crate `busbar-secret-env-plugin`). Its runtime busbar dependency is busbar-plugin-abi; busbar-plugin-test
+# is dev-only (IF rule 1b) for the kind suites and MemIo. All Git dependencies on
 # GetBusbar/busbar at the pin in `.busbar-ref`; no sibling-checkout path dependency ships in any manifest.
 #
 # THIRD-PARTY VERSIONS ARE THE FLEET'S, NOT THIS REPO'S. The table below is busbar's own root
@@ -53,15 +53,13 @@ large_stack_arrays = "deny"
 large_futures = "deny"
 
 # Template check 4 (SDK-SAFE-TEST-HOST r7 10.6): the member features that exist only for tests. None does
-# (`dropped-in` is the shipped cdylib's door export).
+# (`dropped-in` is the shipped cdylib's exported header).
 [workspace.metadata.busbar]
 test-only-features = []
 
 [workspace.dependencies]
-busbar-contract = { git = "https://github.com/GetBusbar/busbar", rev = "dee8d92de9979c35756184bf5b430ebf5d9c3c16" }
-busbar-plugin-loader = { git = "https://github.com/GetBusbar/busbar", rev = "dee8d92de9979c35756184bf5b430ebf5d9c3c16" }
-# The plugin test facade (SDK-SAFE-TEST-HOST): the tests' one way to load and drive this plugin, dev-only.
-busbar-plugin-test = { git = "https://github.com/GetBusbar/busbar", rev = "dee8d92de9979c35756184bf5b430ebf5d9c3c16" }
+busbar-plugin-abi = { git = "https://github.com/GetBusbar/busbar", rev = "cdc1927b632e7ce534c414786222d580121e3aee" }
+busbar-plugin-test = { git = "https://github.com/GetBusbar/busbar", rev = "cdc1927b632e7ce534c414786222d580121e3aee" }
 # busbar's root [workspace.dependencies], third-party rows, at 767e236d8b98e04805366b11dac31446d7723dba
 arc-swap = "1"
 async-trait = "0.1"
