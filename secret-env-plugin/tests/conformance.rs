@@ -20,6 +20,7 @@ use busbar_plugin_loader::dispatch::{
     in_head, load_dropped, load_linked, out_head, rendering_of_library, Bind, Called,
     DispatchConfig, Dispatcher, Frame, LinkedRow, LoadError, Plugin, NO_BLOB,
 };
+use busbar_plugin_test::{Host, Image, Mutant, Refused};
 
 /// The value the set variable holds; the transcript carries it only as the resolved material. The
 /// variables are set once for the process before any door reads one.
@@ -77,6 +78,13 @@ fn dispatcher() -> Arc<Dispatcher> {
         },
         busbar_contract::services::test_caller_binding(),
     ))
+}
+
+/// The safe test host (busbar-plugin-test) the ported load cases admit through: a real dispatcher,
+/// images bound as [`bind`] binds them (no connection needs).
+fn facade_host() -> Host {
+    Host::new(busbar_contract::services::test_caller_binding())
+        .conns(busbar_plugin_test::ConnTable::NoNeeds)
 }
 
 // Capture the public envelope boundary, including plugin log records, independently of kit
@@ -512,9 +520,14 @@ fn the_linked_and_the_dropped_in_env_plugin_are_one_plugin() {
 
 #[test]
 fn a_manifest_stating_another_mechanism_is_refused() {
-    let d = dispatcher();
-    let err = load_dropped::<Secret>(&cdylib(), &stating(&[(0, MECHANISM_VERSION + 1)]), bind(&d))
-        .expect_err("a manifest stating another mechanism is refused");
+    let refused = facade_host().open(
+        Image::<Secret>::cdylib_stated(&cdylib(), &stating(&[(0, MECHANISM_VERSION + 1)])),
+        "env",
+        b"",
+    );
+    let Err(Refused::Load(err)) = refused else {
+        panic!("a manifest stating another mechanism is refused")
+    };
     assert!(
         matches!(
             &err,
@@ -996,37 +1009,53 @@ fn the_actual_statement_matches_each_row_manifest_and_restated_version() {
     );
 }
 
-fn other_kind_is_refused<K: busbar_plugin_loader::dispatch::Kind>() {
-    use busbar_plugin_loader::dispatch::LoadError;
-    let d = Dispatcher::new(
-        Default::default(),
-        busbar_contract::services::test_caller_binding(),
-    );
-    let row = LinkedRow::of(busbar_secret_env::door).unwrap();
-    let want = LoadError::ManifestKind {
-        stated: busbar_contract::abi::mechanism::KindCode::Secret,
-        want: K::CODE,
-    };
-    assert_eq!(
-        load_linked::<K>(&row, bind(&d)).map(|_| ()).err(),
-        Some(want.clone())
-    );
-    assert_eq!(
-        load_dropped::<K>(&metadata_image(), &row.statement, bind(&d))
-            .map(|_| ())
-            .err(),
-        Some(want)
-    );
+/// The image loaded as kind `$k` (whose code is `$code`) through both origins: the linked door
+/// admitted with the Statement it renders (an unchanged `Mutant`, which the host admits as an
+/// untyped linked row) and the cdylib stating that Statement. Each is refused for its kind before
+/// anything is entered.
+macro_rules! other_kind_is_refused {
+    ($k:ty, $code:ident) => {{
+        let statement = busbar_plugin_test::rendering_of(busbar_secret_env::door).unwrap();
+        let want = LoadError::ManifestKind {
+            stated: busbar_contract::abi::mechanism::KindCode::Secret,
+            want: busbar_contract::abi::mechanism::KindCode::$code,
+        };
+        let host = facade_host();
+        let linked = host.open(
+            Image::<$k>::mutant(Mutant::of(busbar_secret_env::door)),
+            "env",
+            b"",
+        );
+        assert_eq!(
+            match linked {
+                Err(Refused::Load(e)) => Some(e),
+                _ => None,
+            },
+            Some(want.clone())
+        );
+        let dropped = host.open(
+            Image::<$k>::cdylib_stated(&metadata_image(), &statement),
+            "env",
+            b"",
+        );
+        assert_eq!(
+            match dropped {
+                Err(Refused::Load(e)) => Some(e),
+                _ => None,
+            },
+            Some(want)
+        );
+    }};
 }
 
 #[test]
 fn the_actual_image_is_refused_as_every_other_kind_through_both_origins() {
-    other_kind_is_refused::<busbar_plugin_loader::dispatch::kinds::auth::Auth>();
-    other_kind_is_refused::<busbar_plugin_loader::dispatch::kinds::export::Export>();
-    other_kind_is_refused::<busbar_plugin_loader::dispatch::kinds::hook::Hook>();
-    other_kind_is_refused::<busbar_plugin_loader::dispatch::kinds::plane::Plane>();
-    other_kind_is_refused::<busbar_plugin_loader::dispatch::kinds::store_v4::StoreV4>();
-    other_kind_is_refused::<busbar_plugin_loader::dispatch::kinds::transport::Transport>();
+    other_kind_is_refused!(busbar_plugin_test::Auth, Auth);
+    other_kind_is_refused!(busbar_plugin_test::Export, Export);
+    other_kind_is_refused!(busbar_plugin_test::Hook, Hook);
+    other_kind_is_refused!(busbar_plugin_test::Plane, Plane);
+    other_kind_is_refused!(busbar_plugin_test::StoreV4, Store);
+    other_kind_is_refused!(busbar_plugin_test::Transport, Transport);
 }
 
 /// The lifecycle transcript formerly exercised by the core loader against this product.
