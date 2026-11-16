@@ -1,28 +1,63 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Busbar Inc and contributors
 
-use busbar_contract::abi::sdk::life::Life;
+//! The two schemas the plugin declares (D_SCHEMA for the instance, D_REF_SCHEMA for a reference), judged with
+//! the same cases as the logic. C-SECRET-REF (IF section 14): the 1.5.x `check` accept/refuse corpus gives the
+//! same verdict through the declared schema.
+
+fn validator(text: &str) -> jsonschema::Validator {
+    let schema: serde_json::Value = serde_json::from_str(text).expect("schema JSON");
+    jsonschema::validator_for(&schema).expect("valid schema")
+}
 
 #[test]
-fn settings_schema_matches_lifecycle_shapes() {
-    let schema: serde_json::Value =
-        serde_json::from_slice(include_bytes!("../settings.schema.json")).expect("schema JSON");
-    let validator = jsonschema::validator_for(&schema).expect("valid settings schema");
-    let cases: &[(&str, bool)] = &[
+fn the_instance_schema_accepts_only_an_empty_object() {
+    let validator = validator(crate::SETTINGS_SCHEMA);
+    for (text, accepted) in [
         (r#"{}"#, true),
         (r#"null"#, false),
         (r#"[]"#, false),
         (r#""""#, false),
         (r#"{"var":"EXAMPLE"}"#, false),
-    ];
-    for &(text, accepted) in cases {
-        let value: serde_json::Value = serde_json::from_str(text).expect("case JSON");
-        assert_eq!(validator.is_valid(&value), accepted, "schema: {text}");
+    ] {
         assert_eq!(
-            super::Env::validate(text.as_bytes()).is_ok(),
+            validator
+                .is_valid(&serde_json::from_str::<serde_json::Value>(text).expect("case JSON")),
             accepted,
-            "lifecycle: {text}"
+            "schema: {text}"
         );
     }
-    assert!(super::Env::validate(b"").is_ok());
+}
+
+/// C-SECRET-REF: every case is a reference `settings` object and the 1.5.x `check` verdict for it.
+#[test]
+fn the_reference_schema_gives_the_1_5_x_check_verdict() {
+    let validator = validator(crate::REF_SCHEMA);
+    for (text, accepted) in [
+        (r#"{"key":"MY_VAR"}"#, true),
+        (r#"{"key":" padded "}"#, true),
+        (r#"{"key":"päss"}"#, true),
+        (r#"{"key":"A B"}"#, true),
+        (r#"{}"#, false),
+        (r#"{"key":""}"#, false),
+        (r#"{"key":"  "}"#, false),
+        (r#"{"key":"\t\n"}"#, false),
+        (r#"{"key":"A=B"}"#, false),
+        (r#"{"key":"=x"}"#, false),
+        (r#"{"key":"A\u0000B"}"#, false),
+        (r#"{"key":5}"#, false),
+        (r#"{"key":null}"#, false),
+        (r#"{"key":["A"]}"#, false),
+        (r#"{"key":"A","path":"/x"}"#, false),
+        (r#"{"path":"/x"}"#, false),
+        (r#"[]"#, false),
+        (r#""key""#, false),
+    ] {
+        assert_eq!(
+            validator
+                .is_valid(&serde_json::from_str::<serde_json::Value>(text).expect("case JSON")),
+            accepted,
+            "reference schema: {text}"
+        );
+    }
 }
