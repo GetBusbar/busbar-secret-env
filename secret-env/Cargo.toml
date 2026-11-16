@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "busbar-secret-env"
+version = "1.6.0"
+publish = false            # linked into busbar at a pinned rev, or shipped as a signed tarball; never to crates.io
+edition = "2021"
+rust-version.workspace = true
+description = "The environment-variable secret source for busbar's kind:secret plugin family, on the MIN-3 plugin interface: `{ env: VAR }` resolves to the variable's value, byte for byte, fail-closed."
+license = "Apache-2.0"
+# Owner-provided caller-scan test data; no native library is linked.
+links = "busbar-source-scan-busbar-secret-env"
+
+[lib]
+# rlib only: the logic and its `PLUGIN` header. A build that LINKS this crate registers `&PLUGIN` as its row (no
+# symbol is exported from here); the dropped-in cdylib is `busbar-secret-env-plugin` (same repo), which exports
+# the same header as `busbar_plugin`.
+crate-type = ["rlib"]
+
+[features]
+# Set only by the dropped-in image (`busbar-secret-env-plugin --features dropped-in` forwards it): that image does
+# not state D_RESOLVES_OFFLINE, which core refuses from any image not compiled into its binary. A build that
+# links this crate as a row leaves it off.
+dropped-in = []
+# Test-only (workspace test-only-features): the SDK host side the wire golden recorder drives this image over
+# (the plugin crate's tests/wire_golden.rs). Never in a release graph.
+golden = ["busbar-plugin-sdk/host"]
+
+[dependencies]
+# The ONE busbar crate a plugin names, by the git tag in `.busbar-ref` (its commit is pinned in Cargo.lock).
+busbar-plugin-sdk = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+jsonschema = { workspace = true }
+proc-macro2 = { workspace = true }
