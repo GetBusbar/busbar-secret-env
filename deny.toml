@@ -54,7 +54,7 @@ deny = [
     # THE ONE LOAD CHOKEPOINT (LINT-RULES LR-123, ABI-DECISION §3.1; mirrors busbar deny.toml): a
     # dynamic library is loaded only by busbar-plugin-loader's stage, so libloading enters a plugin's
     # graph only through the loader, and no other dlopen crate at all. Plugins never dlopen.
-    { crate = "libloading", wrappers = ["busbar-plugin-loader"], reason = "dynamic libraries load only through busbar-plugin-loader's stage" },
+    { crate = "libloading", wrappers = ["busbar-ffi", "busbar-plugin-loader"], reason = "dynamic libraries load only through busbar-plugin-loader's stage and the busbar-ffi host boundary (mirrors busbar deny.toml at the pin)" },
     { crate = "dlopen", reason = "dynamic libraries load only through busbar-plugin-loader's stage" },
     { crate = "dlopen2", reason = "dynamic libraries load only through busbar-plugin-loader's stage" },
     { crate = "sharedlib", reason = "dynamic libraries load only through busbar-plugin-loader's stage" },
