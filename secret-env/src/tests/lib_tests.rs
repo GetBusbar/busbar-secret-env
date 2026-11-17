@@ -41,7 +41,7 @@ fn refusal<T>(resolved: Result<T, busbar_plugin_abi::fail::Fail>) -> busbar_plug
 fn a_set_variable_resolves_byte_for_byte_untrimmed() {
     let var = unique("SET");
     std::env::set_var(&var, "  v\n");
-    let value = resolve(&key(&var)).expect("resolves");
+    let value: busbar_plugin_abi::secure::SecureVec = resolve(&key(&var)).expect("resolves");
     assert_eq!(&value[..], b"  v\n");
     std::env::remove_var(&var);
 }
