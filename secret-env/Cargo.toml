@@ -18,7 +18,6 @@ crate-type = ["rlib"]
 # The ONE busbar crate a plugin names at runtime (IF section 15 rule 1), pinned by git rev to `.busbar-ref`.
 busbar-plugin-abi = { workspace = true }
 sonic-rs = { workspace = true }
-zeroize = { workspace = true }
 
 [lints]
 workspace = true
