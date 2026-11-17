@@ -19,9 +19,9 @@ use busbar_plugin_abi::host::Host;
 use busbar_plugin_abi::need::ChainBytes;
 use busbar_plugin_abi::plugin::{Describe, Endpoints, Open};
 use busbar_plugin_abi::records::{tag, Records, Reply, Writer};
+use busbar_plugin_abi::secure::SecureVec;
 use busbar_plugin_abi::{secret, Secret};
 use sonic_rs::JsonValueTrait;
-use zeroize::Zeroizing;
 
 mod migrate;
 
@@ -121,7 +121,7 @@ pub(crate) fn value_reply(value: &[u8]) -> Result<Reply, Fail> {
 /// R_INVALID for a missing, blank, `=`/NUL-containing or extra setting, a non-UTF-8 value or an empty value;
 /// R_NOT_FOUND for an unset variable. No refusal carries the value: a name is shown escaped, and a `key` is
 /// shown only up to its first `=` or NUL.
-pub(crate) fn resolve(settings: &[u8]) -> Result<Zeroizing<Vec<u8>>, Fail> {
+pub(crate) fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
     let var = reference(settings)?;
     resolve_variable(&var)
 }
@@ -190,7 +190,7 @@ fn missing_key() -> Fail {
 
 /// The value of the variable `name`, byte for byte, in a buffer that wipes itself as it drops (also on a
 /// refusal, so a refused value is wiped too).
-pub(crate) fn resolve_variable(name: &str) -> Result<Zeroizing<Vec<u8>>, Fail> {
+pub(crate) fn resolve_variable(name: &str) -> Result<SecureVec, Fail> {
     // Escaped only on a refusal: a resolve that succeeds never builds the shown name.
     let var = || name.escape_debug();
     let Some(value) = std::env::var_os(name) else {
@@ -200,7 +200,8 @@ pub(crate) fn resolve_variable(name: &str) -> Result<Zeroizing<Vec<u8>>, Fail> {
             format!("secret env:{var} cannot resolve: environment variable '{var}' is unset"),
         ));
     };
-    let bytes = Zeroizing::new(value.into_encoded_bytes());
+    // The OS returns a complete allocation; adopt it before validation, without growing it.
+    let bytes = SecureVec::from(value.into_encoded_bytes());
     if std::str::from_utf8(&bytes).is_err() {
         let var = var();
         return Err(invalid(format!(
