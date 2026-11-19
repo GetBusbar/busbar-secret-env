@@ -12,6 +12,8 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+use std::borrow::Cow;
+
 use busbar_plugin_abi::fail::{refused, Fail};
 use busbar_plugin_abi::host::Host;
 use busbar_plugin_abi::need::ChainBytes;
@@ -21,24 +23,15 @@ use busbar_plugin_abi::secure::SecureVec;
 use busbar_plugin_abi::{secret, Secret};
 use sonic_rs::JsonValueTrait;
 
-/// The word config names this source by: its module alias and its reference shorthand (`{ env: X }`).
-pub(crate) const WORD: &str = "env";
-
 /// The settings key the shorthand's value lands under (`{ env: X }` -> `settings.key`).
-pub(crate) const KEY: &str = "key";
-
-/// What a refusal calls the shorthand's value (D_SUGAR's names text).
-pub(crate) const NAMES: &str = "the environment variable name";
-
-/// The shorthand's shown placeholder (D_SUGAR's shown text).
-pub(crate) const SHOWN: &str = "VAR";
+const KEY: &str = "key";
 
 /// D_SCHEMA: the instance settings. None, or an empty object.
-pub(crate) const SETTINGS_SCHEMA: &str = include_str!("settings.schema.json");
+const SETTINGS_SCHEMA: &str = include_str!("settings.schema.json");
 
 /// D_REF_SCHEMA: one reference's `settings`, exactly 1.5.x's `check` rules (the one allowed key, a non-blank
 /// name with no `=` and no NUL).
-pub(crate) const REF_SCHEMA: &str = include_str!("ref.schema.json");
+const REF_SCHEMA: &str = include_str!("ref.schema.json");
 
 /// The plugin's `declares` section (its `declares.json`): it reads only the process environment, so it
 /// declares nothing.
@@ -66,14 +59,16 @@ impl Open for Env {
     fn describe(d: &mut Describe<'_>) {
         d.schema(SETTINGS_SCHEMA);
         d.item_text(secret::tag::D_REF_SCHEMA, REF_SCHEMA);
+        // `{ env: VAR }`: the word (also the `module:` alias), the settings key its value lands under, the
+        // shown placeholder, and what a refusal calls the value.
         secret::sugar(
             d,
             secret::SUGAR_ROLE_FILL,
             secret::SUGAR_ALIAS,
-            WORD,
+            "env",
             KEY,
-            SHOWN,
-            NAMES,
+            "VAR",
+            "the environment variable name",
         );
     }
 }
@@ -127,7 +122,7 @@ fn settle(bytes: &[u8]) -> Result<(), Fail> {
 
 /// The reference's `settings` object inside a resolve request: the request is one CONFIG record whose body is
 /// the object (IF 8.2, the loader's `encode_reference`), not the bare object. No leading CONFIG record is no
-/// settings at all, which the callers refuse (fail-closed).
+/// settings at all, which [`resolve`] refuses (fail-closed).
 fn settings(request: &[u8]) -> &[u8] {
     Records::new(request)
         .next()
@@ -141,7 +136,7 @@ fn settings(request: &[u8]) -> &[u8] {
 ///
 /// # Errors
 /// FAILED F_LIMIT when the value passes the Reply cap.
-pub(crate) fn value_reply(value: &[u8]) -> Result<Reply, Fail> {
+fn value_reply(value: &[u8]) -> Result<Reply, Fail> {
     // The record head is 8 bytes and the body pads to a multiple of 8.
     let mut reply = Reply::with_capacity(value.len() + 16);
     reply.put(secret::tag::VALUE, value)?;
@@ -155,11 +150,10 @@ pub(crate) fn value_reply(value: &[u8]) -> Result<Reply, Fail> {
 /// R_INVALID for a missing, blank, `=`/NUL-containing or extra setting, a non-UTF-8 value or an empty value;
 /// R_NOT_FOUND for an unset variable. No refusal carries the value: a name is shown escaped, and a `key` is
 /// shown only up to its first `=` or NUL.
-pub(crate) fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
+fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
     let Some(members) = members(settings) else {
         return Err(invalid(
-            "secret module 'env': a reference's settings must be one JSON object (fail-closed)"
-                .to_owned(),
+            "secret module 'env': a reference's settings must be one JSON object (fail-closed)",
         ));
     };
     // One pass: the variable (`key`, as last written) and the first other setting in byte order.
@@ -185,7 +179,8 @@ pub(crate) fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
     resolve_variable(var)
 }
 
-/// `var` (a non-blank `settings.key`) as an environment variable name: no `=` or NUL.
+/// `var` (a `settings.key`) as an environment variable name: not blank, and no `=` or NUL (a lookup of `A=B`
+/// would answer with what follows `B=` in the value of `A`).
 fn checked_name(var: &str) -> Result<(), Fail> {
     if var.trim().is_empty() {
         return Err(missing_key());
@@ -206,7 +201,7 @@ fn checked_name(var: &str) -> Result<(), Fail> {
     Ok(())
 }
 
-fn invalid(text: String) -> Fail {
+fn invalid(text: impl Into<Cow<'static, str>>) -> Fail {
     Fail::refused_because(refused::R_INVALID, text)
 }
 
@@ -214,33 +209,31 @@ fn invalid(text: String) -> Fail {
 fn missing_key() -> Fail {
     invalid(
         "secret module 'env' requires settings.key naming the environment variable \
-         (e.g. `{ env: MY_VAR }` or `{ module: env, settings: { key: MY_VAR } }`)"
-            .to_owned(),
+         (e.g. `{ env: MY_VAR }` or `{ module: env, settings: { key: MY_VAR } }`)",
     )
 }
 
 /// The value of the variable `name`, byte for byte, in a buffer that wipes itself as it drops (also on a
 /// refusal, so a refused value is wiped too).
-pub(crate) fn resolve_variable(name: &str) -> Result<SecureVec, Fail> {
-    // Escaped only on a refusal: a resolve that succeeds never builds the shown name.
-    let var = || name.escape_debug();
+fn resolve_variable(name: &str) -> Result<SecureVec, Fail> {
+    // The name is escaped only on a refusal: a resolve that succeeds never builds the shown name.
+    let cannot = |code, why: &str| {
+        let var = name.escape_debug();
+        Fail::refused_because(
+            code,
+            format!("secret env:{var} cannot resolve: environment variable '{var}' {why}"),
+        )
+    };
     let Some(value) = std::env::var_os(name) else {
-        let var = var();
-        return Err(Fail::refused_because(
-            refused::R_NOT_FOUND,
-            format!("secret env:{var} cannot resolve: environment variable '{var}' is unset"),
-        ));
+        return Err(cannot(refused::R_NOT_FOUND, "is unset"));
     };
     // The OS returns a complete allocation; adopt it before validation, without growing it.
     let bytes = SecureVec::from(value.into_encoded_bytes());
     if std::str::from_utf8(&bytes).is_err() {
-        let var = var();
-        return Err(invalid(format!(
-            "secret env:{var} cannot resolve: environment variable '{var}' is not valid UTF-8"
-        )));
+        return Err(cannot(refused::R_INVALID, "is not valid UTF-8"));
     }
     if bytes.is_empty() {
-        let var = var();
+        let var = name.escape_debug();
         return Err(invalid(format!(
             "secret env:{var} resolved to an EMPTY value; a secret must be non-empty \
              (fail-closed)"
