@@ -59,7 +59,15 @@ mod tests {
             "secret module 'env' takes no settings; remove settings.key (each reference names \
              its variable in its own settings.key)"
         );
-        for bad in [&b"[1]"[..], b"null", b"\"x\"", b"7", b"{"] {
+        // Several settings: the first in byte order is the one named.
+        for two in [&br#"{"b":1,"a":2}"#[..], br#"{"a":2,"b":1}"#] {
+            assert_eq!(
+                text(two),
+                "secret module 'env' takes no settings; remove settings.a (each reference names \
+                 its variable in its own settings.key)"
+            );
+        }
+        for bad in [&b"[1]"[..], b"null", b"\"x\"", b"7", b"{", b"{} x"] {
             assert_eq!(text(bad), "settings: must be a JSON object", "{bad:?}");
             assert_eq!(settle(bad).expect_err("refused").code(), refused::R_CONFIG);
         }
