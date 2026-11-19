@@ -12,8 +12,6 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use std::collections::BTreeMap;
-
 use busbar_plugin_abi::fail::{refused, Fail};
 use busbar_plugin_abi::host::Host;
 use busbar_plugin_abi::need::ChainBytes;
@@ -83,12 +81,20 @@ impl Open for Env {
 impl Secret for Env {
     /// `reference` is the reference's `settings` (`{"key":"VAR"}`): VALUE with the variable's bytes.
     async fn resolve(&self, _h: &'static Host, reference: ChainBytes) -> Result<Reply, Fail> {
-        let value = reference.with(|request| resolve(settings(request)))?;
-        value_reply(&value)
+        reference.with(|request| value_reply(&resolve(settings(request))?))
     }
 }
 
 busbar_plugin_abi::plugin!(Secret, Env, former_names: "env");
+
+/// The members of the one JSON object `bytes` must be, as written (none when `bytes` are blank). `None` when
+/// `bytes` are anything else.
+fn members(bytes: &[u8]) -> Option<sonic_rs::Object> {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Some(sonic_rs::Object::new());
+    }
+    sonic_rs::from_slice(bytes).ok()
+}
 
 /// Judge the instance settings (`bytes` as core binds them: empty, or one JSON object), for `open` and `check`.
 ///
@@ -100,16 +106,13 @@ busbar_plugin_abi::plugin!(Secret, Env, former_names: "env");
 /// # Errors
 /// REFUSED R_CONFIG for a setting (naming the first in byte order) or for bytes that are not one JSON object.
 fn settle(bytes: &[u8]) -> Result<(), Fail> {
-    if bytes.iter().all(u8::is_ascii_whitespace) {
-        return Ok(());
-    }
-    let Ok(bag) = sonic_rs::from_slice::<BTreeMap<String, sonic_rs::Value>>(bytes) else {
+    let Some(bag) = members(bytes) else {
         return Err(Fail::refused_because(
             refused::R_CONFIG,
             "settings: must be a JSON object",
         ));
     };
-    match bag.keys().next() {
+    match bag.iter().map(|(name, _)| name).min() {
         None => Ok(()),
         Some(first) => Err(Fail::refused_because(
             refused::R_CONFIG,
@@ -146,42 +149,40 @@ pub(crate) fn value_reply(value: &[u8]) -> Result<Reply, Fail> {
 }
 
 /// Resolve a reference's `settings` bytes to the named variable's value, byte for byte, in a wiped buffer.
+/// The lookup borrows the name from the parsed settings: nothing is copied but the value.
 ///
 /// # Errors
 /// R_INVALID for a missing, blank, `=`/NUL-containing or extra setting, a non-UTF-8 value or an empty value;
 /// R_NOT_FOUND for an unset variable. No refusal carries the value: a name is shown escaped, and a `key` is
 /// shown only up to its first `=` or NUL.
 pub(crate) fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
-    let var = reference(settings)?;
-    resolve_variable(&var)
-}
-
-/// The variable a reference's settings bytes name.
-///
-/// # Errors
-/// R_INVALID, as [`resolve`].
-pub(crate) fn reference(settings: &[u8]) -> Result<String, Fail> {
-    if settings.iter().all(u8::is_ascii_whitespace) {
-        return Err(missing_key());
-    }
-    let Ok(map) = sonic_rs::from_slice::<BTreeMap<String, sonic_rs::Value>>(settings) else {
+    let Some(members) = members(settings) else {
         return Err(invalid(
             "secret module 'env': a reference's settings must be one JSON object (fail-closed)"
                 .to_owned(),
         ));
     };
-    if let Some(other) = map.keys().find(|k| k.as_str() != KEY) {
+    // One pass: the variable (`key`, as last written) and the first other setting in byte order.
+    let (mut var, mut other) = (None, None::<&str>);
+    for (name, value) in &members {
+        if name == KEY {
+            var = value.as_str();
+        } else if other.is_none_or(|first| name < first) {
+            other = Some(name);
+        }
+    }
+    if let Some(other) = other {
         let other = other.escape_debug();
         return Err(invalid(format!(
             "secret module 'env' does not take settings.{other}; a reference names only \
              settings.key (fail-closed)"
         )));
     }
-    let Some(var) = map.get(KEY).and_then(|v| v.as_str()) else {
+    let Some(var) = var else {
         return Err(missing_key());
     };
     checked_name(var)?;
-    Ok(var.to_owned())
+    resolve_variable(var)
 }
 
 /// `var` (a non-blank `settings.key`) as an environment variable name: no `=` or NUL.
