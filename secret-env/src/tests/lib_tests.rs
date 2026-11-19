@@ -225,7 +225,8 @@ fn names_with_line_breaks_are_escaped_in_every_refusal() {
     }
 }
 
-/// Settings that are not one JSON object are refused as a malformed reference.
+/// Settings that are not one JSON object (bytes after the object included) are refused as a malformed
+/// reference.
 #[test]
 fn malformed_reference_settings_are_invalid() {
     for settings in [
@@ -234,10 +235,52 @@ fn malformed_reference_settings_are_invalid() {
         b"\"key\"",
         br#"{"key":"A""#,
         br#"{"key":"A",}"#,
+        br#"{"key":"A"} x"#,
+        br#"{"key":"A"}{"key":"B"}"#,
     ] {
         let fail = refusal(resolve(settings));
         assert_eq!(fail.code(), refused::R_INVALID, "{settings:?}");
+        assert_eq!(
+            fail.text(),
+            "secret module 'env': a reference's settings must be one JSON object (fail-closed)",
+            "{settings:?}"
+        );
     }
+}
+
+/// With several unknown settings the refusal names the first in byte order, wherever each was written.
+#[test]
+fn several_other_settings_name_the_first_in_byte_order() {
+    for settings in [
+        &br#"{"zeta":1,"alpha":2}"#[..],
+        br#"{"alpha":2,"zeta":1}"#,
+        br#"{"zeta":"X","key":"Y","alpha":[1]}"#,
+    ] {
+        assert_eq!(
+            refusal(resolve(settings)).text(),
+            "secret module 'env' does not take settings.alpha; a reference names only \
+             settings.key (fail-closed)",
+            "{settings:?}"
+        );
+    }
+}
+
+/// A `key` written twice is read as its last occurrence.
+#[test]
+fn a_repeated_key_is_read_as_its_last_occurrence() {
+    let var = unique("TWICE");
+    std::env::set_var(&var, "v");
+    let last_names_it = format!(r#"{{"key":"NO=PE","key":"{var}"}}"#);
+    assert_eq!(
+        &resolve(last_names_it.as_bytes()).expect("resolves")[..],
+        b"v"
+    );
+    let last_is_not_text = format!(r#"{{"key":"{var}","key":5}}"#);
+    assert_eq!(
+        refusal(resolve(last_is_not_text.as_bytes())).text(),
+        MISSING_KEY
+    );
+    std::env::remove_var(&var);
 }
 
 /// The answer is exactly one VALUE record holding the bytes; nothing else rides with it.
