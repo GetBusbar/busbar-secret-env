@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-pub use busbar_secret_env::{DECLARES, NAME, PLUGIN};
+pub use busbar_secret_env::PLUGIN;
 
 // The exported symbol, behind `dropped-in` (the cdylib image only): a build that links this crate as a row
 // registers `&PLUGIN` and carries no symbol (compiled in = dropped in, one table). `export!` is busbar-ffi's

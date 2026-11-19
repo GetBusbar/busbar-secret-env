@@ -225,7 +225,8 @@ fn names_with_line_breaks_are_escaped_in_every_refusal() {
     }
 }
 
-/// Settings that are not one JSON object are refused as a malformed reference.
+/// Settings that are not one JSON object (bytes after the object included) are refused as a malformed
+/// reference.
 #[test]
 fn malformed_reference_settings_are_invalid() {
     for settings in [
@@ -234,9 +235,85 @@ fn malformed_reference_settings_are_invalid() {
         b"\"key\"",
         br#"{"key":"A""#,
         br#"{"key":"A",}"#,
+        br#"{"key":"A"} x"#,
+        br#"{"key":"A"}{"key":"B"}"#,
+        // A member that is not valid JSON, wherever it sits and whatever follows it.
+        br#"{"key":"A","x":[tru]}"#,
+        br#"{"key":"A","x":01}"#,
+        br#"{"key":"A","x":{"y":}}"#,
+        br#"{"key":"A\q"}"#,
+        br#"{"key":[1,],"key":"A"}"#,
+        br#"{"key":"A","x":"\ud800"}"#,
+        b"{\"key\":\"A\",\"x\":\"\xff\"}",
     ] {
         let fail = refusal(resolve(settings));
         assert_eq!(fail.code(), refused::R_INVALID, "{settings:?}");
+        assert_eq!(
+            fail.text(),
+            "secret module 'env': a reference's settings must be one JSON object (fail-closed)",
+            "{settings:?}"
+        );
+    }
+}
+
+/// With several unknown settings the refusal names the first in byte order, wherever each was written.
+#[test]
+fn several_other_settings_name_the_first_in_byte_order() {
+    for settings in [
+        &br#"{"zeta":1,"alpha":2}"#[..],
+        br#"{"alpha":2,"zeta":1}"#,
+        br#"{"zeta":"X","key":"Y","alpha":[1]}"#,
+    ] {
+        assert_eq!(
+            refusal(resolve(settings)).text(),
+            "secret module 'env' does not take settings.alpha; a reference names only \
+             settings.key (fail-closed)",
+            "{settings:?}"
+        );
+    }
+}
+
+/// A `key` written twice is read as its last occurrence.
+#[test]
+fn a_repeated_key_is_read_as_its_last_occurrence() {
+    let var = unique("TWICE");
+    std::env::set_var(&var, "v");
+    let last_names_it = format!(r#"{{"key":"NO=PE","key":"{var}"}}"#);
+    assert_eq!(
+        &resolve(last_names_it.as_bytes()).expect("resolves")[..],
+        b"v"
+    );
+    let last_is_not_text = format!(r#"{{"key":"{var}","key":5}}"#);
+    assert_eq!(
+        refusal(resolve(last_is_not_text.as_bytes())).text(),
+        MISSING_KEY
+    );
+    std::env::remove_var(&var);
+}
+
+/// None or an empty object opens the source; a setting is refused naming it (the first in byte order when
+/// there are several), as are bytes that are not one JSON object.
+#[test]
+fn instance_settings_are_none_and_a_setting_is_refused_naming_it() {
+    let text = |bytes: &[u8]| refusal(settle(bytes)).text().to_owned();
+    for ok in [&b""[..], b"{}", b" { } ", b"\n"] {
+        assert!(settle(ok).is_ok(), "{ok:?}");
+    }
+    assert_eq!(
+        text(br#"{"key":"X"}"#),
+        "secret module 'env' takes no settings; remove settings.key (each reference names \
+         its variable in its own settings.key)"
+    );
+    for two in [&br#"{"b":1,"a":2}"#[..], br#"{"a":2,"b":1}"#] {
+        assert_eq!(
+            text(two),
+            "secret module 'env' takes no settings; remove settings.a (each reference names \
+             its variable in its own settings.key)"
+        );
+    }
+    for bad in [&b"[1]"[..], b"null", b"\"x\"", b"7", b"{", b"{} x"] {
+        assert_eq!(text(bad), "settings: must be a JSON object", "{bad:?}");
+        assert_eq!(refusal(settle(bad)).code(), refused::R_CONFIG);
     }
 }
 
