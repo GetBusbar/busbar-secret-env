@@ -237,6 +237,14 @@ fn malformed_reference_settings_are_invalid() {
         br#"{"key":"A",}"#,
         br#"{"key":"A"} x"#,
         br#"{"key":"A"}{"key":"B"}"#,
+        // A member that is not valid JSON, wherever it sits and whatever follows it.
+        br#"{"key":"A","x":[tru]}"#,
+        br#"{"key":"A","x":01}"#,
+        br#"{"key":"A","x":{"y":}}"#,
+        br#"{"key":"A\q"}"#,
+        br#"{"key":[1,],"key":"A"}"#,
+        br#"{"key":"A","x":"\ud800"}"#,
+        b"{\"key\":\"A\",\"x\":\"\xff\"}",
     ] {
         let fail = refusal(resolve(settings));
         assert_eq!(fail.code(), refused::R_INVALID, "{settings:?}");
