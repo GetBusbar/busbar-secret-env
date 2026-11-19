@@ -291,6 +291,32 @@ fn a_repeated_key_is_read_as_its_last_occurrence() {
     std::env::remove_var(&var);
 }
 
+/// None or an empty object opens the source; a setting is refused naming it (the first in byte order when
+/// there are several), as are bytes that are not one JSON object.
+#[test]
+fn instance_settings_are_none_and_a_setting_is_refused_naming_it() {
+    let text = |bytes: &[u8]| refusal(settle(bytes)).text().to_owned();
+    for ok in [&b""[..], b"{}", b" { } ", b"\n"] {
+        assert!(settle(ok).is_ok(), "{ok:?}");
+    }
+    assert_eq!(
+        text(br#"{"key":"X"}"#),
+        "secret module 'env' takes no settings; remove settings.key (each reference names \
+         its variable in its own settings.key)"
+    );
+    for two in [&br#"{"b":1,"a":2}"#[..], br#"{"a":2,"b":1}"#] {
+        assert_eq!(
+            text(two),
+            "secret module 'env' takes no settings; remove settings.a (each reference names \
+             its variable in its own settings.key)"
+        );
+    }
+    for bad in [&b"[1]"[..], b"null", b"\"x\"", b"7", b"{", b"{} x"] {
+        assert_eq!(text(bad), "settings: must be a JSON object", "{bad:?}");
+        assert_eq!(refusal(settle(bad)).code(), refused::R_CONFIG);
+    }
+}
+
 /// The answer is exactly one VALUE record holding the bytes; nothing else rides with it.
 #[test]
 fn the_answer_is_one_value_record() {

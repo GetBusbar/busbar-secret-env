@@ -23,8 +23,6 @@ use busbar_plugin_abi::secure::SecureVec;
 use busbar_plugin_abi::{secret, Secret};
 use sonic_rs::JsonValueTrait;
 
-mod migrate;
-
 /// The word config names this source by: its module alias and its reference shorthand (`{ env: X }`).
 pub(crate) const WORD: &str = "env";
 
@@ -56,15 +54,15 @@ pub const NAME: &str = "busbar-secret-env";
 pub struct Env;
 
 impl Open for Env {
-    /// The 1.5.x settings are the current ones (see [`migrate`]): judge them and serve.
+    /// The 1.5.x settings are the current ones (see `settle`): judge them and serve.
     async fn open(_h: &'static Host, config: ChainBytes) -> Result<Self, Fail> {
-        config.with(migrate::settle)?;
+        config.with(settle)?;
         Ok(Env)
     }
 
     /// Instance settings only: the source dials nothing, so it states no endpoint.
     fn check(_h: &Host, config: &[u8], _ends: &mut Endpoints<'_>) -> Result<(), Fail> {
-        migrate::settle(config)
+        settle(config)
     }
 
     fn describe(d: &mut Describe<'_>) {
@@ -91,6 +89,38 @@ impl Secret for Env {
 }
 
 busbar_plugin_abi::plugin!(Secret, Env, former_names: "env");
+
+/// Judge the instance settings (`bytes` as core binds them: empty, or one JSON object), for `open` and `check`.
+///
+/// This is also the source's whole migration (IF section 7.2, round 31). 1.5.x's instance settings were none,
+/// or `{}`, and a reference named its variable in its own `settings.key`: already the current shape. So there
+/// is nothing to convert, `open` answers no CONFIG and no CORE_CFG, and the instance holds no data, so no
+/// marker is read and nothing newer can exist.
+///
+/// # Errors
+/// REFUSED R_CONFIG for a setting (naming the first in byte order) or for bytes that are not one JSON object.
+fn settle(bytes: &[u8]) -> Result<(), Fail> {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(());
+    }
+    let Ok(bag) = sonic_rs::from_slice::<BTreeMap<String, sonic_rs::Value>>(bytes) else {
+        return Err(Fail::refused_because(
+            refused::R_CONFIG,
+            "settings: must be a JSON object",
+        ));
+    };
+    match bag.keys().next() {
+        None => Ok(()),
+        Some(first) => Err(Fail::refused_because(
+            refused::R_CONFIG,
+            format!(
+                "secret module 'env' takes no settings; remove settings.{} (each reference names \
+                 its variable in its own settings.key)",
+                first.escape_debug()
+            ),
+        )),
+    }
+}
 
 /// The reference's `settings` object inside a resolve request: the request is one CONFIG record whose body is
 /// the object (IF 8.2, the loader's `encode_reference`), not the bare object. No leading CONFIG record is no
