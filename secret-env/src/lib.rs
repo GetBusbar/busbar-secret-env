@@ -38,7 +38,7 @@ const REF_SCHEMA: &str = include_str!("ref.schema.json");
 pub const DECLARES: &str = include_str!("../declares.json");
 
 /// The plugin's name (the manifest name).
-pub const NAME: &str = "busbar-secret-env";
+pub const NAME: &str = env!("CARGO_PKG_NAME");
 
 /// The plugin: the source holds nothing, the environment is the process's.
 #[derive(Debug)]
@@ -192,9 +192,9 @@ fn checked_name(var: &str) -> Result<(), Fail> {
         return Err(missing_key());
     }
     // `=` and NUL are ASCII, so a byte scan finds the same (char-boundary) index as `find`.
-    if let Some(at) = var.bytes().position(|b| b == b'=' || b == 0) {
+    if let Some(at) = var.bytes().position(|b| matches!(b, b'=' | b'\0')) {
         let name = var[..at].escape_debug();
-        let stop = if var[at..].starts_with('=') {
+        let stop = if var.as_bytes()[at] == b'=' {
             "="
         } else {
             "\\0"
