@@ -59,6 +59,8 @@ impl Open for Env {
     fn describe(d: &mut Describe<'_>) {
         d.schema(SETTINGS_SCHEMA);
         d.item_text(secret::tag::D_REF_SCHEMA, REF_SCHEMA);
+        // No operator instance settings and no network: core may resolve its references at `--validate`.
+        secret::resolves_offline(d);
         // `{ env: VAR }`: the word (also the `module:` alias), the settings key its value lands under, the
         // shown placeholder, and what a refusal calls the value.
         secret::sugar(
