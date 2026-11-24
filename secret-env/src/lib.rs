@@ -18,7 +18,7 @@ use busbar_plugin_abi::fail::{refused, Fail};
 use busbar_plugin_abi::host::Host;
 use busbar_plugin_abi::need::ChainBytes;
 use busbar_plugin_abi::plugin::{Describe, Endpoints, Open};
-use busbar_plugin_abi::records::{tag, Records, Reply, Writer};
+use busbar_plugin_abi::records::{record_size, tag, Full, Records, Reply, Writer};
 use busbar_plugin_abi::secure::SecureVec;
 use busbar_plugin_abi::{secret, Secret};
 use sonic_rs::JsonValueTrait;
@@ -82,10 +82,9 @@ impl Secret for Env {
 
 busbar_plugin_abi::plugin!(Secret, Env, former_names: "env");
 
-/// The members of the one JSON object `bytes` must be, as written (none when `bytes` are blank). `None` when
-/// `bytes` are anything else.
+/// The members of the one JSON object in `bytes`, treating blank input as an empty object.
 fn members(bytes: &[u8]) -> Option<sonic_rs::Object> {
-    if bytes.iter().all(u8::is_ascii_whitespace) {
+    if bytes == b"{}" || bytes.iter().all(u8::is_ascii_whitespace) {
         return Some(sonic_rs::Object::new());
     }
     sonic_rs::from_slice(bytes).ok()
@@ -137,20 +136,28 @@ fn settings(request: &[u8]) -> &[u8] {
 /// # Errors
 /// FAILED F_LIMIT when the value passes the Reply cap.
 fn value_reply(value: &[u8]) -> Result<Reply, Fail> {
-    // The record head is 8 bytes and the body pads to a multiple of 8.
-    let mut reply = Reply::with_capacity(value.len() + 16);
+    let mut reply = Reply::with_capacity(record_size(value.len()).ok_or(Full)?);
     reply.put(secret::tag::VALUE, value)?;
     Ok(reply)
 }
 
 /// Resolve a reference's `settings` bytes to the named variable's value, byte for byte, in a wiped buffer.
-/// The lookup borrows the name from the parsed settings: nothing is copied but the value.
 ///
 /// # Errors
 /// R_INVALID for a missing, blank, `=`/NUL-containing or extra setting, a non-UTF-8 value or an empty value;
 /// R_NOT_FOUND for an unset variable. No refusal carries the value: a name is shown escaped, and a `key` is
 /// shown only up to its first `=` or NUL.
 fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
+    // Borrow the name from the compact one-member object. Skip escaped strings so only the
+    // full parser decodes them. The string parser rejects extra members and invalid strings.
+    if let Some(var) = settings
+        .strip_prefix(br#"{"key":"#)
+        .and_then(|value| value.strip_suffix(b"}"))
+        .filter(|value| value.first() == Some(&b'"') && !value.contains(&b'\\'))
+        .and_then(|value| sonic_rs::from_slice::<&str>(value).ok())
+    {
+        return resolve_variable(var);
+    }
     let Some(members) = members(settings) else {
         return Err(invalid(
             "secret module 'env': a reference's settings must be one JSON object (fail-closed)",
@@ -175,14 +182,13 @@ fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
     let Some(var) = var else {
         return Err(missing_key());
     };
-    checked_name(var)?;
     resolve_variable(var)
 }
 
 /// `var` (a `settings.key`) as an environment variable name: not blank, and no `=` or NUL (a lookup of `A=B`
 /// would answer with what follows `B=` in the value of `A`).
 fn checked_name(var: &str) -> Result<(), Fail> {
-    if var.trim().is_empty() {
+    if var.trim_start().is_empty() {
         return Err(missing_key());
     }
     // `=` and NUL are ASCII, so a byte scan finds the same (char-boundary) index as `find`.
@@ -216,6 +222,7 @@ fn missing_key() -> Fail {
 /// The value of the variable `name`, byte for byte, in a buffer that wipes itself as it drops (also on a
 /// refusal, so a refused value is wiped too).
 fn resolve_variable(name: &str) -> Result<SecureVec, Fail> {
+    checked_name(name)?;
     // The name is escaped only on a refusal: a resolve that succeeds never builds the shown name.
     let cannot = |code, why: &str| {
         let var = name.escape_debug();
