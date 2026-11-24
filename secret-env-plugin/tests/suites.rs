@@ -7,6 +7,7 @@
 //! (round 31), which opens the plugin's own 1.5.x settings shape and requires the canonical fixed point.
 //! No `unsafe`, no raw back door: the linked static is the only thing the tests name.
 
+use busbar_plugin_test::suites::harness::Harness;
 use busbar_plugin_test::suites::{self, MigrateExpect};
 use busbar_plugin_test::FakeNeeds;
 
@@ -42,5 +43,40 @@ fn the_migrate_suite_finds_the_1_5_x_settings_canonical() {
             config: None,
             core_cfg: &[],
         },
+    );
+}
+
+/// D_RESOLVES_OFFLINE is stated only by the image linked into busbar: core refuses a dropped-in image that
+/// states it (`describe.resolves_offline`), so the `dropped-in` image must leave it out.
+#[test]
+fn only_the_linked_image_states_resolves_offline() {
+    let harness = match Harness::admit(&busbar_secret_env_plugin::PLUGIN, FakeNeeds::new()) {
+        Ok(harness) => harness,
+        Err(refusal) => panic!("the image was refused at admission: {refusal:?}"),
+    };
+    let described = harness
+        .registry()
+        .described(harness.identity())
+        .expect("the admitted image is described");
+    assert_eq!(
+        described.resolves_offline(),
+        !cfg!(feature = "dropped-in"),
+        "dropped-in feature: {}",
+        cfg!(feature = "dropped-in")
+    );
+}
+
+/// The release image is built `-p busbar-secret-env-plugin --features dropped-in`: the feature must reach the
+/// logic crate, whose describe decides whether D_RESOLVES_OFFLINE is stated.
+#[test]
+fn the_dropped_in_feature_reaches_the_logic_crate() {
+    let manifest = include_str!("../Cargo.toml");
+    let line = manifest
+        .lines()
+        .find(|l| l.trim_start().starts_with("dropped-in ="))
+        .expect("the plugin manifest declares the dropped-in feature");
+    assert!(
+        line.contains("\"busbar-secret-env/dropped-in\""),
+        "dropped-in must forward busbar-secret-env/dropped-in: {line}"
     );
 }
