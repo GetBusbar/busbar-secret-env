@@ -219,10 +219,32 @@ fn a_pasted_assignment_is_refused_without_echoing_its_value() {
 #[test]
 fn names_with_line_breaks_are_escaped_in_every_refusal() {
     let unset = format!("{}\n\nZ", unique("NL"));
-    for settings in [key("\nA=\n\nB"), br#"{"x\n\ny":"v"}"#.to_vec(), key(&unset)] {
+    let empty = format!("{}\n\nE", unique("NL"));
+    std::env::set_var(&empty, "");
+    let cases = [
+        key("\nA=\n\nB"),
+        br#"{"x\n\ny":"v"}"#.to_vec(),
+        key(&unset),
+        key(&empty),
+    ];
+    for settings in cases {
         let fail = refusal(resolve(&settings));
         assert!(!fail.text().contains('\n'), "{:?}", fail.text());
     }
+    std::env::remove_var(&empty);
+}
+
+/// A mis-encoded value refused under a name carrying line breaks: the refusal stays one line.
+#[cfg(unix)]
+#[test]
+fn a_mis_encoded_value_under_a_multi_line_name_is_refused_on_one_line() {
+    use std::os::unix::ffi::OsStrExt;
+    let var = format!("{}\n\nU", unique("NL"));
+    std::env::set_var(&var, std::ffi::OsStr::from_bytes(b"ab\xffcd"));
+    let fail = refusal(resolve(&key(&var)));
+    std::env::remove_var(&var);
+    assert_eq!(fail.code(), refused::R_INVALID);
+    assert!(!fail.text().contains('\n'), "{:?}", fail.text());
 }
 
 /// Settings that are not one JSON object (bytes after the object included) are refused as a malformed

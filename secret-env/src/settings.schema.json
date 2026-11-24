@@ -4,5 +4,5 @@
   "maxProperties": 0,
   "additionalProperties": false,
   "default": {},
-  "description": "No instance settings. Omit settings or supply an empty object; null and other JSON values are refused. Reference settings are supplied separately to check/resolve."
+  "description": "No instance settings. Omit settings or supply an empty object; null and other JSON values are refused. Reference settings are judged against the reference schema and supplied separately to resolve."
 }
