@@ -18,7 +18,8 @@ crate-type = ["cdylib", "rlib"]
 # export it (a busbar build that links this crate as a row carries no symbol, or two in one binary multiply
 # define it under `lto = "fat"`). OFF by default; CI produces the release artifact in its own step (release,
 # `--lib`, `-p busbar-secret-env-plugin`, `--features dropped-in`).
-dropped-in = []
+# It also reaches the logic crate, whose describe then leaves out D_RESOLVES_OFFLINE (compiled-in images only).
+dropped-in = ["busbar-secret-env/dropped-in"]
 
 [dependencies]
 # THE LOGIC, same repo: its `PLUGIN` is the header this image exports.

@@ -37,7 +37,9 @@ settings were already that shape, so `open` converts nothing and answers no CONF
 
 The dropped-in image is the release cdylib of `busbar-secret-env-plugin` with `--features dropped-in`, built in
 its own CI step. `dropped-in` puts the `busbar_plugin` symbol in the cdylib; a build that links the logic crate
-as a row carries no symbol.
+as a row carries no symbol. Only the linked row states D_RESOLVES_OFFLINE (core resolves its references at
+`--validate`); `dropped-in` also reaches the logic crate and leaves it out, since core refuses a dropped-in image
+that states it.
 
 ## Tests
 
