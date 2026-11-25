@@ -278,6 +278,7 @@ name = "busbar-count"
 version = "1.6.0"
 source = "git+https://github.com/GetBusbar/busbar?rev=dea1fdd801876ed70cea2cd198c06117755b4c81#dea1fdd801876ed70cea2cd198c06117755b4c81"
 dependencies = [
+ "num-bigint",
  "serde",
  "sonic-rs",
 ]
@@ -298,7 +299,7 @@ dependencies = [
 [[package]]
 name = "busbar-crypto-backend"
 version = "1.6.0"
-source = "git+https://github.com/GetBusbar/busbar?rev=dea1fdd801876ed70cea2cd198c06117755b4c81#dea1fdd801876ed70cea2cd198c06117755b4c81"
+source = "git+https://github.com/GetBusbar/busbar?rev=1ef065582fcf80f556584ec76b6b96dd91ba6f50#1ef065582fcf80f556584ec76b6b96dd91ba6f50"
 dependencies = [
  "aws-lc-rs",
  "curve25519-dalek",
@@ -403,6 +404,7 @@ dependencies = [
  "busbar-plugin-abi",
  "tokio",
  "tracing",
+ "zerocopy",
  "zeroize",
 ]
 
