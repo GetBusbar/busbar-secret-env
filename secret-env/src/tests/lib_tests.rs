@@ -3,11 +3,11 @@
 
 //! The `env` source's fail-closed branches and precise source diagnostics, judged on the plugin's own
 //! logic (reference reading, variable lookup, the VALUE answer). The describe, open and resolve entries
-//! run through `busbar-plugin-test` in `secret-env-plugin/tests/suites.rs`.
+//! run in CI through `testing/conformance/cases.toml` (busbar-plugin-conformance, over the built image).
 
 use super::*;
-use busbar_plugin_abi::fail::refused;
-use busbar_plugin_abi::records::Records;
+use busbar_plugin_sdk::fail::refused;
+use busbar_plugin_sdk::records::Records;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A process-unique variable name, so parallel tests never share one.
@@ -30,7 +30,7 @@ fn key(var: &str) -> Vec<u8> {
 }
 
 /// The refusal of `resolved`, which must be one.
-fn refusal<T>(resolved: Result<T, busbar_plugin_abi::fail::Fail>) -> busbar_plugin_abi::fail::Fail {
+fn refusal<T>(resolved: Result<T, busbar_plugin_sdk::fail::Fail>) -> busbar_plugin_sdk::fail::Fail {
     match resolved {
         Ok(_) => panic!("expected a refusal"),
         Err(fail) => fail,
@@ -41,7 +41,7 @@ fn refusal<T>(resolved: Result<T, busbar_plugin_abi::fail::Fail>) -> busbar_plug
 fn a_set_variable_resolves_byte_for_byte_untrimmed() {
     let var = unique("SET");
     std::env::set_var(&var, "  v\n");
-    let value: busbar_plugin_abi::secure::SecureVec = resolve(&key(&var)).expect("resolves");
+    let value: busbar_plugin_sdk::secure::SecureVec = resolve(&key(&var)).expect("resolves");
     assert_eq!(&value[..], b"  v\n");
     std::env::remove_var(&var);
 }

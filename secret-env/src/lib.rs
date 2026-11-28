@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Busbar Inc and contributors
 
 //! THE `env` SECRET SOURCE for busbar's `kind: secret` plugin family, on the MIN-3 plugin interface
-//! (`busbar_plugin_abi`, IF section 8.2): `{ env: VAR }` resolves to the variable's value, byte for byte.
+//! (`busbar_plugin_sdk`): `{ env: VAR }` resolves to the variable's value, byte for byte.
 //!
 //! The plugin decides nothing core owns: caching, TTL, wiping the host's copy, audit and cycle checks are
 //! custody's. What it states is declared in `describe`: the `env` shorthand (D_SUGAR), the instance schema
@@ -14,13 +14,13 @@
 
 use std::borrow::Cow;
 
-use busbar_plugin_abi::fail::{refused, Fail};
-use busbar_plugin_abi::host::Host;
-use busbar_plugin_abi::need::ChainBytes;
-use busbar_plugin_abi::plugin::{Describe, Endpoints, Open};
-use busbar_plugin_abi::records::{record_size, tag, Full, Records, Reply, Writer};
-use busbar_plugin_abi::secure::SecureVec;
-use busbar_plugin_abi::{secret, Secret};
+use busbar_plugin_sdk::fail::{refused, Fail};
+use busbar_plugin_sdk::host::Host;
+use busbar_plugin_sdk::need::ChainBytes;
+use busbar_plugin_sdk::plugin::{Describe, Endpoints, Open};
+use busbar_plugin_sdk::records::{record_size, tag, Full, Records, Reply, Writer};
+use busbar_plugin_sdk::secure::SecureVec;
+use busbar_plugin_sdk::{secret, Secret};
 use sonic_rs::JsonValueTrait;
 
 /// The settings key the shorthand's value lands under (`{ env: X }` -> `settings.key`).
@@ -85,7 +85,7 @@ impl Secret for Env {
     }
 }
 
-busbar_plugin_abi::plugin!(Secret, Env, former_names: "env");
+busbar_plugin_sdk::plugin!(Secret, Env, former_names: "env");
 
 /// The members of the one JSON object in `bytes`, treating blank input as an empty object.
 fn members(bytes: &[u8]) -> Option<sonic_rs::Object> {

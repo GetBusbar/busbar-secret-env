@@ -1,0 +1,24 @@
+format = "busbar.conformance.cases/1"
+kind = "secret"
+
+[image]
+former_names = ["env"]
+
+[describe]
+name = "busbar-secret-env"
+
+# The 1.5.x instance settings (none, or an empty object) are already canonical: `open` answers no CONFIG.
+[[open]]
+name = "empty settings open"
+settings = {}
+expect = "ok"
+
+[[secret]]
+name = "an unset variable is refused not found"
+settings = {}
+absent = [{ json = { key = "BUSBAR_SECRET_ENV_SUITE_NO_SUCH_SECRET_7F3A" } }]
+
+[[migrate]]
+name = "1.5.x settings are canonical"
+bag = {}
+expect = { settled = {} }
