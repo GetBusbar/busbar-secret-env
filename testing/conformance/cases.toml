@@ -6,6 +6,12 @@ former_names = ["env"]
 
 [describe]
 name = "busbar-secret-env"
+schema = true
+# D_SUGAR (the `env` shorthand) and D_REF_SCHEMA (one reference's schema).
+[[describe.items]]
+tag = 0x0180
+[[describe.items]]
+tag = 0x0181
 
 # The 1.5.x instance settings (none, or an empty object) are already canonical: `open` answers no CONFIG.
 [[open]]
@@ -13,6 +19,18 @@ name = "empty settings open"
 settings = {}
 expect = "ok"
 
+[[open]]
+name = "an instance setting is refused (core's D_SCHEMA binder; the plugin's own refusal is a unit test)"
+settings = { var = "EXAMPLE" }
+expect = "refused"
+
+[[open]]
+name = "settings that are not an object are refused"
+settings = "[1]"
+expect = "refused"
+
+# Resolving a set variable (byte for byte, every refusal) is judged by the unit tests in secret-env/src/tests,
+# which can set process environment; the runner cannot.
 [[secret]]
 name = "an unset variable is refused not found"
 settings = {}
