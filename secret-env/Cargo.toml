@@ -31,5 +31,7 @@ sonic-rs = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+# The wire golden recorder (tests/golden) drives this image through its real entries over the host side.
+busbar-plugin-sdk = { workspace = true, features = ["host"] }
 jsonschema = { workspace = true }
 serde_json = { workspace = true }
