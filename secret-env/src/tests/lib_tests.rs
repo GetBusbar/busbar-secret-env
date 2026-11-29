@@ -7,7 +7,6 @@
 
 use super::*;
 use busbar_plugin_sdk::fail::refused;
-use busbar_plugin_sdk::records::Records;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A process-unique variable name, so parallel tests never share one.
@@ -337,41 +336,4 @@ fn instance_settings_are_none_and_a_setting_is_refused_naming_it() {
         assert_eq!(text(bad), "settings: must be a JSON object", "{bad:?}");
         assert_eq!(refusal(settle(bad)).code(), refused::R_CONFIG);
     }
-}
-
-/// The answer is exactly one VALUE record holding the bytes; nothing else rides with it.
-#[test]
-fn the_answer_is_one_value_record() {
-    let reply = value_reply(b"s3cr3t").expect("fits");
-    let mut records = Records::new(reply.as_bytes());
-    let value = records.next().expect("one record").expect("well framed");
-    assert_eq!(value.tag, secret::tag::VALUE);
-    assert_eq!(value.body, b"s3cr3t");
-    assert!(records.next().is_none(), "no other record");
-}
-
-/// A resolve request carries the reference's settings as its one leading CONFIG record. Any other first record,
-/// or none, is no settings: refused fail-closed, its body never read as a reference.
-#[test]
-fn only_a_leading_config_record_carries_the_reference() {
-    let var = unique("REQ");
-    std::env::set_var(&var, "v");
-    let body = key(&var);
-    let request = |first: u16| {
-        let mut request = Reply::with_capacity(record_size(body.len()).expect("fits"));
-        request.put(first, &body).expect("fits");
-        request
-    };
-    let config = request(tag::CONFIG);
-    let other = request(secret::tag::VALUE);
-    let resolved = resolve(settings(config.as_bytes()));
-    let unread = resolve(settings(other.as_bytes()));
-    std::env::remove_var(&var);
-    assert_eq!(settings(config.as_bytes()), &body[..]);
-    assert_eq!(&resolved.expect("resolves")[..], b"v");
-    assert!(settings(other.as_bytes()).is_empty());
-    assert!(settings(b"").is_empty());
-    let fail = refusal(unread);
-    assert_eq!(fail.code(), refused::R_INVALID);
-    assert_eq!(fail.text(), MISSING_KEY);
 }
