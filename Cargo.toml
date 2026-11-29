@@ -59,7 +59,7 @@ large_futures = "deny"
 # Template check 4 (SDK-SAFE-TEST-HOST r7 10.6): the member features that exist only for tests. None does
 # (`dropped-in` is the shipped cdylib's exported header).
 [workspace.metadata.busbar]
-test-only-features = []
+test-only-features = ["busbar-secret-env/golden"]
 
 [workspace.dependencies]
 busbar-plugin-sdk = { git = "https://github.com/GetBusbar/busbar.git", rev = "c4db7088d946e801a9175fa872e5bae837c8ceb2", version = "=1.6.0-rc.2" }

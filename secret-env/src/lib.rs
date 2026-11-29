@@ -14,13 +14,10 @@
 
 use std::borrow::Cow;
 
-use busbar_plugin_sdk::fail::{refused, Fail};
-use busbar_plugin_sdk::host::Host;
-use busbar_plugin_sdk::need::ChainBytes;
-use busbar_plugin_sdk::plugin::{Describe, Endpoints, Open};
-use busbar_plugin_sdk::records::{record_size, tag, Full, Records, Reply, Writer};
+use busbar_plugin_sdk::fail::refused;
 use busbar_plugin_sdk::secure::SecureVec;
-use busbar_plugin_sdk::{secret, Secret};
+use busbar_plugin_sdk::typed::secret::{Role, Secret, Sugar, Value};
+use busbar_plugin_sdk::typed::{Ctx, Fail, Plugin};
 use sonic_rs::JsonValueTrait;
 
 /// The settings key the shorthand's value lands under (`{ env: X }` -> `settings.key`).
@@ -44,48 +41,46 @@ pub const NAME: &str = env!("CARGO_PKG_NAME");
 #[derive(Debug)]
 pub struct Env;
 
-impl Open for Env {
-    /// The 1.5.x settings are the current ones (see `settle`): judge them and serve.
-    async fn open(_h: &'static Host, config: ChainBytes) -> Result<Self, Fail> {
-        config.with(settle)?;
-        Ok(Env)
-    }
+impl Plugin for Env {
+    const SCHEMA: &'static str = SETTINGS_SCHEMA;
 
-    /// Instance settings only: the source dials nothing, so it states no endpoint.
-    fn check(_h: &Host, config: &[u8], _ends: &mut Endpoints<'_>) -> Result<(), Fail> {
-        settle(config)
-    }
-
-    fn describe(d: &mut Describe<'_>) {
-        d.schema(SETTINGS_SCHEMA);
-        d.item_text(secret::tag::D_REF_SCHEMA, REF_SCHEMA);
-        // No operator instance settings and no network: core may resolve its references at `--validate`. Only
-        // the image compiled into busbar may state it; core refuses a dropped-in image that does
-        // (`describe.resolves_offline`), so the `dropped-in` build leaves it out.
-        #[cfg(not(feature = "dropped-in"))]
-        secret::resolves_offline(d);
-        // `{ env: VAR }`: the word (also the `module:` alias), the settings key its value lands under, the
-        // shown placeholder, and what a refusal calls the value.
-        secret::sugar(
-            d,
-            secret::SUGAR_ROLE_FILL,
-            secret::SUGAR_ALIAS,
-            "env",
-            KEY,
-            "VAR",
-            "the environment variable name",
-        );
+    /// The 1.5.x settings are the current ones (see `settle`): judge them and serve. `check` is this too: the
+    /// source dials nothing, so it states no endpoint.
+    fn open(_cx: Ctx<'_>, settings: &[u8]) -> Result<Self, Fail> {
+        settle(settings).map(|()| Env)
     }
 }
 
 impl Secret for Env {
-    /// `reference` is the reference's `settings` (`{"key":"VAR"}`): VALUE with the variable's bytes.
-    async fn resolve(&self, _h: &'static Host, reference: ChainBytes) -> Result<Reply, Fail> {
-        reference.with(|request| value_reply(&resolve(settings(request))?))
+    type Pending = ();
+    const REF_SCHEMA: &'static str = REF_SCHEMA;
+    /// No operator instance settings and no network: core may resolve its references at `--validate`. Only the
+    /// image compiled into busbar may say so; core refuses a dropped-in image that does.
+    const OFFLINE: bool = !cfg!(feature = "dropped-in");
+    /// `{ env: VAR }`: the word (also the `module:` alias), the settings key its value lands under, the shown
+    /// placeholder, and what a refusal calls the value.
+    const SUGAR: Option<Sugar> = Some(Sugar {
+        word: "env",
+        key: KEY,
+        shown: "VAR",
+        names: "the environment variable name",
+        role: Role::Fill,
+        alias: true,
+    });
+
+    /// `reference` is the reference's `settings` (`{"key":"VAR"}`): the value is the variable's bytes.
+    fn resolve(
+        &self,
+        _cx: Ctx<'_>,
+        reference: &[u8],
+        out: &mut Value<'_>,
+    ) -> Result<Option<()>, Fail> {
+        out.put(&resolve(reference)?)?;
+        Ok(None)
     }
 }
 
-busbar_plugin_sdk::plugin!(Secret, Env, former_names: "env");
+busbar_plugin_sdk::typed_plugin!(Secret, Env, former_names: "env");
 
 /// The members of the one JSON object in `bytes`, treating blank input as an empty object.
 fn members(bytes: &[u8]) -> Option<sonic_rs::Object> {
@@ -122,28 +117,6 @@ fn settle(bytes: &[u8]) -> Result<(), Fail> {
             ),
         )),
     }
-}
-
-/// The reference's `settings` object inside a resolve request: the request is one CONFIG record whose body is
-/// the object (IF 8.2, the loader's `encode_reference`), not the bare object. No leading CONFIG record is no
-/// settings at all, which [`resolve`] refuses (fail-closed).
-fn settings(request: &[u8]) -> &[u8] {
-    Records::new(request)
-        .next()
-        .and_then(Result::ok)
-        .filter(|rec| rec.tag == tag::CONFIG)
-        .map_or(&b""[..], |rec| rec.body)
-}
-
-/// The one VALUE record the host copies out and wipes. The Reply is sized up front, so it never grows (a growth
-/// would leave an unwiped copy behind).
-///
-/// # Errors
-/// FAILED F_LIMIT when the value passes the Reply cap.
-fn value_reply(value: &[u8]) -> Result<Reply, Fail> {
-    let mut reply = Reply::with_capacity(record_size(value.len()).ok_or(Full)?);
-    reply.put(secret::tag::VALUE, value)?;
-    Ok(reply)
 }
 
 /// Resolve a reference's `settings` bytes to the named variable's value, byte for byte, in a wiped buffer.
