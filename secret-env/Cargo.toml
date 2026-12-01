@@ -21,10 +21,13 @@ crate-type = ["rlib"]
 # not state D_RESOLVES_OFFLINE, which core refuses from any image not compiled into its binary. A build that
 # links this crate as a row leaves it off.
 dropped-in = []
+# Test-only (workspace test-only-features): the SDK host side the wire golden recorder drives this image over
+# (the plugin crate's tests/wire_golden.rs). Never in a release graph.
+golden = ["busbar-plugin-sdk/host"]
 
 [dependencies]
-# The ONE busbar crate a plugin names at runtime (IF section 15 rule 1), pinned by git rev to `.busbar-ref`.
-busbar-plugin-abi = { workspace = true }
+# The ONE busbar crate a plugin names, pinned by git rev to `.busbar-ref`.
+busbar-plugin-sdk = { workspace = true }
 sonic-rs = { workspace = true }
 
 [lints]

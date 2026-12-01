@@ -44,8 +44,8 @@ that states it.
 ## Tests
 
 Unit tests judge the logic and both declared schemas (including the 1.5.x reference corpus). The plugin's
-integration test runs `busbar-plugin-test`'s secret suite and migrate suite over the linked `PLUGIN`. Tests use
-the safe test host only: no `unsafe`, no raw back doors (`tests/abi_scan.rs`, R131).
+integration test checks the `dropped-in` feature wiring. Plugin conformance (admission, describe, open, resolve, migrate)
+is data in `testing/conformance/cases.toml`, run in CI by `busbar-plugin-conformance` over the built image.
 
 ## License
 
