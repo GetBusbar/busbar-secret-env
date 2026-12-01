@@ -24,11 +24,11 @@ dropped-in = ["busbar-secret-env/dropped-in"]
 [dependencies]
 # THE LOGIC, same repo: its `PLUGIN` is the header this image exports.
 busbar-secret-env = { path = "../secret-env" }
-busbar-plugin-abi = { workspace = true }
+busbar-plugin-sdk = { workspace = true }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-# IF section 15 rule 1b: the one busbar dev edge. MemIo, FakeNeeds and the kind suites live there.
-busbar-plugin-test = { workspace = true }
+# The wire golden recorder (tests/wire_golden.rs) drives the logic crate's image over the SDK host side.
+busbar-secret-env = { path = "../secret-env", features = ["golden"] }

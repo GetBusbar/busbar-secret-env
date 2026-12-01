@@ -13,4 +13,4 @@ pub use busbar_secret_env::PLUGIN;
 // registers `&PLUGIN` and carries no symbol (compiled in = dropped in, one table). `export!` is busbar-ffi's
 // one macro; its single `#[unsafe(no_mangle)]` is the reviewed exemption (UNSAFE-MIN section 4.2).
 #[cfg(feature = "dropped-in")]
-busbar_plugin_abi::export!(busbar_secret_env::PLUGIN);
+busbar_plugin_sdk::export!(busbar_secret_env::PLUGIN);
