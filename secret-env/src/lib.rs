@@ -30,10 +30,6 @@ const SETTINGS_SCHEMA: &str = include_str!("settings.schema.json");
 /// name with no `=` and no NUL).
 const REF_SCHEMA: &str = include_str!("ref.schema.json");
 
-/// The plugin's `declares` section (its `declares.json`): it reads only the process environment, so it
-/// declares nothing.
-pub const DECLARES: &str = include_str!("../declares.json");
-
 /// The plugin's name (the manifest name).
 pub const NAME: &str = env!("CARGO_PKG_NAME");
 
