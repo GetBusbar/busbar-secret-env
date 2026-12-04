@@ -1,0 +1,55 @@
+format = "busbar.conformance.cases/1"
+kind = "secret"
+
+# R131: no unsafe or raw back door in any test-reachable file of this repository.
+[source]
+dir = "../.."
+
+[image]
+former_names = ["env"]
+
+[describe]
+name = "busbar-secret-env"
+schema = true
+# The dropped-in image must not state D_RESOLVES_OFFLINE (core refuses it from a dropped-in image).
+absent_items = [0x0182]
+# D_SUGAR (the `env` shorthand) and D_REF_SCHEMA (one reference's schema).
+[[describe.items]]
+tag = 0x0180
+[[describe.items]]
+tag = 0x0181
+
+# The 1.5.x instance settings (none, or an empty object) are already canonical: `open` answers no CONFIG.
+[[open]]
+name = "empty settings open"
+settings = {}
+expect = "ok"
+
+# Instance settings are judged by the plugin's own `open`/`check`: at this engine core binds and resolves the
+# bag but runs no JSON Schema validator over it (busbar plugin-loader chains.rs `prepare_with_id`: "The D_SCHEMA
+# check is the plugin's own `open`/`check`"), so a setting the D_SCHEMA refuses is the plugin's REFUSED R_CONFIG.
+[[open]]
+name = "an instance setting is refused config by the plugin"
+settings = { var = "EXAMPLE" }
+expect = "config"
+code = "R_CONFIG"
+text = "takes no settings; remove settings.var"
+
+[[open]]
+name = "settings that are not an object are refused config by the plugin"
+settings = "[1]"
+expect = "config"
+code = "R_CONFIG"
+text = "settings: must be a JSON object"
+
+# Resolving a set variable (byte for byte, every refusal) is judged by the unit tests in secret-env/src/tests,
+# which can set process environment; the runner cannot.
+[[secret]]
+name = "an unset variable is refused not found"
+settings = {}
+absent = [{ json = { key = "BUSBAR_SECRET_ENV_SUITE_NO_SUCH_SECRET_7F3A" } }]
+
+[[migrate]]
+name = "1.5.x settings are canonical"
+bag = {}
+expect = { settled = {} }
