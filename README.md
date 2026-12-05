@@ -45,7 +45,7 @@ that states it.
 
 Unit tests judge the logic and both declared schemas (including the 1.5.x reference corpus). The plugin's
 integration test checks the `dropped-in` feature wiring. Plugin conformance (admission, describe, open, resolve, migrate)
-is data in `testing/conformance/cases.toml`, run in CI by `busbar-plugin-conformance` over the built image.
+is data in `testing/conformance/cases.toml`, run in CI by `busbar-plugin-conformance` (busbar-release's runner, crate `busbar-release-plugin-conformance`) over the built image.
 
 ## License
 

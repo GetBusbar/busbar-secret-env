@@ -3,7 +3,7 @@
 
 //! The `env` source's fail-closed branches and precise source diagnostics, judged on the plugin's own
 //! logic (reference reading, variable lookup, the VALUE answer). The describe, open and resolve entries
-//! run in CI through `testing/conformance/cases.toml` (busbar-plugin-conformance, over the built image).
+//! run in CI through `testing/conformance/cases.toml` (busbar-plugin-conformance from busbar-release's runner, over the built image).
 
 use super::*;
 use busbar_plugin_sdk::fail::refused;
