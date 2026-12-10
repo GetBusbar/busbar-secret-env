@@ -115,6 +115,9 @@ fn a_missing_or_blank_key_is_invalid() {
         &b""[..],
         br#"{"key":"  "}"#,
         br#"{"key":"\t\n"}"#,
+        // codeaudit round 1: Unicode whitespace is blank too (raw, and as JSON escapes), never looked up.
+        "{\"key\":\"\u{a0}\u{3000}\"}".as_bytes(),
+        br#"{"key":"\u00a0\u3000"}"#,
     ] {
         let fail = refusal(resolve(settings));
         assert_eq!(fail.code(), refused::R_INVALID);
@@ -201,6 +204,7 @@ fn a_key_containing_equals_is_refused_not_resolved_as_another_variable() {
     let fail = refusal(resolve(&key(&format!("{var}=user"))));
     assert_eq!(fail.code(), refused::R_INVALID);
     assert!(!fail.text().contains('x'), "{}", fail.text());
+    assert!(!fail.text().contains("user"), "{}", fail.text());
     std::env::remove_var(&var);
 }
 
