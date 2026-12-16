@@ -1,52 +1,142 @@
-<!-- fleet:header:begin (rendered by `busbar-release plugin heal` from example-private/busbar-release template/ and busbar's plugins.yaml; edit it there) -->
 # busbar-secret-env
 
-First-party signed kind:secret plugin cdylib: the environment-variable secret source (`{ env: VAR }`), packaged as a droppable busbar plugin. busbar links it in the default build; a build without it resolves `{ env: VAR }` only when the signed tarball is dropped into plugins/.
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Busbar](https://img.shields.io/badge/busbar-1.6.0-0A66C2)](https://getbusbar.com)
+[![Plugin kind](https://img.shields.io/badge/kind-secret-2ea043)](https://github.com/GetBusbar/busbar/blob/main/docs/plugins.md)
 
-| kind | alias | crate | busbar | license |
-|---|---|---|---|---|
-| `secret` | `env` | `busbar-secret-env-plugin` | 1.6.0 (pinned in `.busbar-ref`) | Apache-2.0 |
+The environment-variable secret source for Busbar: a `kind: secret` plugin (canonical name `busbar-secret-env`,
+config alias `env`) that resolves the reference `{ env: VAR }` to the value of the environment variable `VAR`,
+byte for byte. It is **linked into the default Busbar 1.6.0 distribution** and is also packageable as a
+droppable signed plugin tarball for core-only builds.
 
-<!-- fleet:header:end -->
+| kind | alias | canonical name | crates | busbar | license |
+|---|---|---|---|---|---|
+| `secret` | `env` | `busbar-secret-env` | `busbar-secret-env` (logic, rlib), `busbar-secret-env-plugin` (cdylib) | 1.6.0 | Apache-2.0 |
 
-## What it is for
-
-`busbar-secret-env` is a `kind: secret` busbar plugin on the MIN-3 plugin interface. It resolves a secret
-reference `{ env: VAR }` to the bytes of the environment variable `VAR`, exactly as stored (untrimmed).
-
-It is linked in busbar's default build and also ships as a droppable cdylib for builds without it.
 It reads only the process environment: no files, no network.
 
-## Config
+## Installation & enabling (Busbar 1.6.0)
 
-The plugin declares its own shorthand: `{ env: MY_VAR }` is the sugar for
-`{ module: env, settings: { key: MY_VAR } }` (the word `env` is also accepted as a `module:` value). It resolves
-to the environment variable named by `key`, byte for byte (untrimmed).
+**Default build.** The plugin is linked into the default `busbar` 1.6.0 binary. Nothing needs to be installed
+or enabled: `{ env: VAR }` references work out of the box, and no `plugins.enabled: true` is required.
 
-A reference names `key` and nothing else. The plugin declares the schema of one reference (D_REF_SCHEMA), and
-busbar validates every reference against it at `--validate`, boot and apply, before anything resolves: a missing
-or blank `key`, one containing `=` or NUL, or any other setting is refused there. `resolve` repeats the same
-judgment and fails INVALID. An unset variable fails NOT_FOUND ("is unset"); a non-UTF-8 or empty one fails
-INVALID; a whitespace-only value is returned as read. The value is copied into a wiped buffer, and a refused
-value is wiped as it drops. No refusal carries the secret.
+**Core-only / minimal builds.** A build that does not link the plugin resolves `{ env: VAR }` only when the
+signed plugin tarball is dropped into `plugins.dir`:
 
-The source takes no instance settings: none or `{}` opens it, and any setting is refused naming it. 1.5.x
-settings were already that shape, so `open` converts nothing and answers no CONFIG.
+```yaml
+plugins:
+  enabled: true
+  dir: plugins
+```
+
+Busbar verifies first-party signed tarballs automatically at load through its release chain: the ECDSA P-256
+plugin root keys compiled into the binary verify the tarball's keys document, which names the release signer
+that signed the release manifest listing the plugin's SHA-256. `busbar --list-plugins` lists the tarballs in
+`plugins.dir` with their signature and status; it unpacks each tarball and checks the library bytes against the
+manifest and the release chain, but loads no plugin code, so the linked `env` source does not appear in it.
+Check a config with `busbar --validate`. See
+[docs/verify.md](https://github.com/GetBusbar/busbar/blob/main/docs/verify.md#a-plugin).
+
+## Configuration (1.6.0 YAML)
+
+Use a reference anywhere Busbar's config takes a secret. The plugin declares its own shorthand: `{ env: VAR }` is
+sugar for `{ module: env, settings: { key: VAR } }`, and the two forms are equivalent:
+
+```yaml
+auth:
+  signing_key: { env: BUSBAR_SIGNING_KEY }                                # shorthand
+  signing_keys_verify_only:
+    - { module: env, settings: { key: BUSBAR_SIGNING_KEY_PREVIOUS } }     # long form
+```
+
+The source takes **no instance settings**, so it needs no top-level `secrets:` entry. If one is given, its
+`settings` must be omitted or `{}`.
+
+### Reference settings
+
+| Key | Type | Required | Default | Constraint |
+|---|---|---|---|---|
+| `key` | string | yes | — | The environment variable name. Must not be blank (whitespace-only, Unicode whitespace included) and must not contain `=` or NUL. No other key is accepted. |
+
+### Instance settings
+
+None. Omit `settings` or give an empty object `{}`. Any setting is refused `R_CONFIG`, naming the first offending
+key in byte order (`secret module 'env' takes no settings; remove settings.<name> ...`). Settings that are not
+one JSON object are refused `R_CONFIG` (`settings: must be a JSON object`).
+
+## Behavior
+
+**Validation before resolve.** The plugin declares the schema of one reference (`D_REF_SCHEMA`,
+[`secret-env/src/ref.schema.json`](secret-env/src/ref.schema.json)) and its instance schema (`D_SCHEMA`,
+[`secret-env/src/settings.schema.json`](secret-env/src/settings.schema.json)). Busbar validates every reference
+against the reference schema at `--validate`, at boot and at apply, before anything resolves: a missing `key`, a
+`key` that is blank under the schema's `\s`, a `key` containing `=` or NUL, a non-string `key`, or any other setting is refused there. `resolve` repeats
+these checks and fails `R_INVALID`. The two blank tests differ: the schema's `\s` covers a fixed set of whitespace
+characters, while `resolve` refuses any key that is only Unicode whitespace. A key that is only U+0085, for
+example, passes the schema and is refused at `resolve`.
+
+**Resolve results.**
+
+| Condition | Result |
+|---|---|
+| Variable set, non-empty, valid UTF-8 | The value exactly as stored, untrimmed |
+| Value is whitespace-only | Returned as read (only an empty value is refused) |
+| Variable unset | `R_NOT_FOUND` (`... environment variable 'VAR' is unset`) |
+| Value is empty | `R_INVALID` (`... resolved to an EMPTY value; a secret must be non-empty (fail-closed)`) |
+| Value is not valid UTF-8 | `R_INVALID` (`... is not valid UTF-8`) |
+| Missing, blank, non-string, or `=`/NUL-containing `key`; extra setting; not one JSON object | `R_INVALID` |
+
+A padded `key` is looked up as written (untrimmed), so `" FOO"` does not find `FOO`.
+
+**Offline resolution.** The linked image states `D_RESOLVES_OFFLINE`, so core may resolve its references at
+`--validate`. The dropped-in image does not state it, because core refuses it from any image not compiled into
+its binary.
+
+**Division of responsibility.** Caching, TTL, wiping the host's copy, audit and reference-cycle checks belong to
+Busbar core, not to this plugin.
+
+## Security
+
+- **Fail-closed.** Every malformed reference, unset variable, empty value or non-UTF-8 value is refused; nothing
+  falls back to a default.
+- **No secret in refusals.** No refusal carries the value. Variable names are shown escaped, and a `key`
+  containing `=` or NUL is shown only up to that character. This matters because looking up `A=B` could
+  otherwise return part of variable `A`'s value.
+- **Zeroized buffers.** The value is moved straight from the OS allocation into a buffer that wipes itself when
+  dropped. A value refused after it was read (empty or non-UTF-8) is wiped too.
+- **No egress.** The plugin reads only the process environment and opens no files or network connections.
+- **No unsafe code.** Both crates are `#![forbid(unsafe_code)]`. The only exemption is the SDK `export!` macro
+  that emits the `busbar_plugin` symbol in the dropped-in image.
+- **Signed distribution.** Dropped-in tarballs are verified at load through Busbar's release chain: plugin root
+  keys (ECDSA P-256) compiled into the binary, then the keys document, then the signed release manifest. See
+  [docs/verify.md](https://github.com/GetBusbar/busbar/blob/main/docs/verify.md#a-plugin).
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Build
 
-The dropped-in image is the release cdylib of `busbar-secret-env-plugin` with `--features dropped-in`, built in
-its own CI step. `dropped-in` puts the `busbar_plugin` symbol in the cdylib; a build that links the logic crate
-as a row carries no symbol. Only the linked row states D_RESOLVES_OFFLINE (core resolves its references at
-`--validate`); `dropped-in` also reaches the logic crate and leaves it out, since core refuses a dropped-in image
-that states it.
+The workspace has two crates. `busbar-secret-env` is the logic rlib that a Busbar build links; it exports no
+symbol. `busbar-secret-env-plugin` is the cdylib that packages it. The dropped-in image is the release cdylib of
+`busbar-secret-env-plugin` built with `--features dropped-in`. That feature emits the one exported symbol,
+`busbar_plugin`, and forwards `busbar-secret-env/dropped-in` to the logic crate so the image leaves out
+`D_RESOLVES_OFFLINE`.
 
-## Tests
+## Conformance & tests
 
-Unit tests judge the logic and both declared schemas (including the 1.5.x reference corpus). The plugin's
-integration test checks the `dropped-in` feature wiring. Plugin conformance (admission, describe, open, resolve, migrate)
-is data in `testing/conformance/cases.toml`, run in CI by `busbar-plugin-conformance` (busbar-release's runner, crate `busbar-release-plugin-conformance`) over the built image.
+- **Unit tests** (`secret-env/src/tests/`) cover resolution (byte-for-byte, untrimmed, empty vs whitespace-only
+  values, unset, non-UTF-8, `=`/NUL names, Unicode-blank keys, no value leaking into refusals) and check both
+  declared schemas against a fixed accept/refuse corpus.
+- **Integration tests** (`secret-env-plugin/tests/`) check that the `dropped-in` feature reaches the logic crate.
+  With that feature on, the wire golden test drives the linked `PLUGIN` header through its real entries (it does
+  not load the cdylib) and compares the answers byte for byte with a recorded transcript
+  ([`wire_golden.txt`](secret-env-plugin/tests/wire_golden.txt)): describe, check and open, then eight reference
+  fixtures through `resolve` (a value, unset, empty, blank, `=`, an extra setting, a non-object, a missing `key`),
+  then a second describe, check and open with a non-empty instance setting, where check and open are refused. The non-UTF-8 refusal is not in the transcript; the unit tests
+  cover it. The `open` answer's instance pointer is zeroed before comparison because it is a per-run address.
+- **Plugin conformance** (admission, describe, open, resolve, migrate) is data in
+  [`testing/conformance/cases.toml`](testing/conformance/cases.toml), run against the built image. It asserts
+  that the image declares `D_SUGAR` and `D_REF_SCHEMA` and that the dropped-in image omits `D_RESOLVES_OFFLINE`.
 
-## License
+## Contributing & license
 
-Apache-2.0. See [LICENSE](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under Apache-2.0; see [LICENSE](LICENSE).
