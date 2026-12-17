@@ -235,6 +235,15 @@ fn names_with_line_breaks_are_escaped_in_every_refusal() {
         assert!(!fail.text().contains('\n'), "{:?}", fail.text());
     }
     std::env::remove_var(&empty);
+    // The instance-settings refusal (`open`/`check`) names the setting too.
+    let fail = refusal(settle(br#"{"x\n\ny":1}"#));
+    assert_eq!(fail.code(), refused::R_CONFIG);
+    assert!(!fail.text().contains('\n'), "{:?}", fail.text());
+    assert!(
+        fail.text().contains(r"settings.x\n\ny "),
+        "{:?}",
+        fail.text()
+    );
 }
 
 /// A mis-encoded value refused under a name carrying line breaks: the refusal stays one line.
@@ -340,4 +349,19 @@ fn instance_settings_are_none_and_a_setting_is_refused_naming_it() {
         assert_eq!(text(bad), "settings: must be a JSON object", "{bad:?}");
         assert_eq!(refusal(settle(bad)).code(), refused::R_CONFIG);
     }
+}
+
+/// Only the image compiled into busbar states D_RESOLVES_OFFLINE (core refuses it from a dropped-in image).
+/// CI tests `--all-features`, which turns `dropped-in` on, so the declaration itself is pinned as well.
+#[test]
+fn only_the_linked_image_resolves_offline() {
+    assert_eq!(
+        std::hint::black_box(<Env as Secret>::OFFLINE),
+        !cfg!(feature = "dropped-in")
+    );
+    assert!(
+        include_str!("../lib.rs")
+            .contains(r#"const OFFLINE: bool = !cfg!(feature = "dropped-in");"#),
+        "OFFLINE must be stated exactly when the image is not dropped in"
+    );
 }
