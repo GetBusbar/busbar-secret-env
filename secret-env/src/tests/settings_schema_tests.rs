@@ -42,6 +42,8 @@ fn the_reference_schema_gives_the_1_5_x_check_verdict() {
         (r#"{"key":""}"#, false),
         (r#"{"key":"  "}"#, false),
         (r#"{"key":"\t\n"}"#, false),
+        (r#"{"key":"\u00a0"}"#, false),
+        (r#"{"key":"\u0085"}"#, true),
         (r#"{"key":"A=B"}"#, false),
         (r#"{"key":"=x"}"#, false),
         (r#"{"key":"A\u0000B"}"#, false),
