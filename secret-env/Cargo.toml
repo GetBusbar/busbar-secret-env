@@ -26,7 +26,7 @@ dropped-in = []
 golden = ["busbar-plugin-sdk/host"]
 
 [dependencies]
-# The ONE busbar crate a plugin names, pinned by git rev to `.busbar-ref`.
+# The ONE busbar crate a plugin names, by the git tag in `.busbar-ref` (its commit is pinned in Cargo.lock).
 busbar-plugin-sdk = { workspace = true }
 sonic-rs = { workspace = true }
 
