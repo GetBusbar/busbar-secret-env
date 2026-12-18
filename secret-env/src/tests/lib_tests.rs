@@ -118,6 +118,8 @@ fn a_missing_or_blank_key_is_invalid() {
         // codeaudit round 1: Unicode whitespace is blank too (raw, and as JSON escapes), never looked up.
         "{\"key\":\"\u{a0}\u{3000}\"}".as_bytes(),
         br#"{"key":"\u00a0\u3000"}"#,
+        "{\"key\":\"\u{85}\"}".as_bytes(),
+        br#"{"key":"\u0085"}"#,
     ] {
         let fail = refusal(resolve(settings));
         assert_eq!(fail.code(), refused::R_INVALID);
@@ -279,6 +281,8 @@ fn malformed_reference_settings_are_invalid() {
         br#"{"key":[1,],"key":"A"}"#,
         br#"{"key":"A","x":"\ud800"}"#,
         b"{\"key\":\"A\",\"x\":\"\xff\"}",
+        b"{\"key\":\"A\nB\"}",
+        b"{\"key\":\"A\xff\"}",
     ] {
         let fail = refusal(resolve(settings));
         assert_eq!(fail.code(), refused::R_INVALID, "{settings:?}");
