@@ -119,6 +119,7 @@ version = "1.6.0"
 dependencies = [
  "busbar-plugin-sdk",
  "jsonschema",
+ "proc-macro2",
  "serde_json",
  "sonic-rs",
 ]
