@@ -69,11 +69,9 @@ one JSON object are refused `R_CONFIG` (`settings: must be a JSON object`).
 **Validation before resolve.** The plugin declares the schema of one reference (`D_REF_SCHEMA`,
 [`secret-env/src/ref.schema.json`](secret-env/src/ref.schema.json)) and its instance schema (`D_SCHEMA`,
 [`secret-env/src/settings.schema.json`](secret-env/src/settings.schema.json)). Busbar validates every reference
-against the reference schema at `--validate`, at boot and at apply, before anything resolves: a missing `key`, a
-`key` that is blank under the schema's `\s`, a `key` containing `=` or NUL, a non-string `key`, or any other setting is refused there. `resolve` repeats
-these checks and fails `R_INVALID`. The two blank tests differ: the schema's `\s` covers a fixed set of whitespace
-characters, while `resolve` refuses any key that is only Unicode whitespace. A key that is only U+0085, for
-example, passes the schema and is refused at `resolve`.
+against the reference schema at `--validate`, at boot and at apply. It refuses a missing or non-string `key`,
+an empty key, a key made up entirely of Unicode whitespace (including U+0085), a key containing `=` or NUL,
+or any extra setting. `resolve` repeats these checks and returns `R_INVALID` on failure.
 
 **Resolve results.**
 
