@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Busbar Inc and contributors
 
-//! The two schemas the plugin declares (D_SCHEMA for the instance, D_REF_SCHEMA for a reference), judged with
-//! the same cases as the logic. C-SECRET-REF (IF section 14): the 1.5.x `check` accept/refuse corpus gives the
-//! same verdict through the declared schema.
+//! Validates the declared instance and reference JSON schemas against the runtime rules.
 
 fn validator(text: &str) -> jsonschema::Validator {
     let schema: serde_json::Value = serde_json::from_str(text).expect("schema JSON");
@@ -29,7 +27,6 @@ fn the_instance_schema_accepts_only_an_empty_object() {
     }
 }
 
-/// C-SECRET-REF: every case is a reference `settings` object and the 1.5.x `check` verdict for it.
 #[test]
 fn the_reference_schema_gives_the_1_5_x_check_verdict() {
     let validator = validator(crate::REF_SCHEMA);

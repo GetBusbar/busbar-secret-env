@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Busbar Inc and contributors
 
-//! LR-185 abi-names (busbar-release LINT-RULES): the plugin's source names no ABI type. The SDK's typed trait and its
-//! adapter own the wire, so an ABI swap changes no line here. The scan is busbar-release's (`abi_names`), lexical:
-//! comments and string literals are left out, and `tests` directories and `*tests.rs` files are skipped.
+//! Verifies plugin source files never reference SDK ABI/wire types outside tests.
 
 use std::path::Path;
 
