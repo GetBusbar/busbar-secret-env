@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Busbar Inc and contributors
 
-//! Unit tests for `env` secret resolution, refusal codes, and redaction.
+//! The `env` source's fail-closed branches and precise source diagnostics, judged on the plugin's own
+//! logic (reference reading, variable lookup, the VALUE answer). The describe, open and resolve entries
+//! run in CI through `testing/conformance/cases.toml` (busbar-plugin-conformance from busbar-release's runner, over the built image).
 
 use super::*;
 use busbar_plugin_sdk::fail::refused;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// A process-unique variable name, so parallel tests never share one.
 fn unique(tag: &str) -> String {
     static CTR: AtomicU64 = AtomicU64::new(0);
     format!(
@@ -16,6 +19,7 @@ fn unique(tag: &str) -> String {
     )
 }
 
+/// A reference's settings bytes naming `var`.
 fn key(var: &str) -> Vec<u8> {
     format!(
         r#"{{"key":{}}}"#,
@@ -24,6 +28,7 @@ fn key(var: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// The refusal of `resolved`, which must be one.
 fn refusal<T>(resolved: Result<T, busbar_plugin_sdk::fail::Fail>) -> busbar_plugin_sdk::fail::Fail {
     match resolved {
         Ok(_) => panic!("expected a refusal"),
@@ -51,6 +56,7 @@ fn an_unset_variable_is_not_found_naming_it() {
     );
 }
 
+/// A multi-byte UTF-8 value is valid text: it resolves byte for byte, not refused as mis-encoded.
 #[test]
 fn a_non_ascii_utf8_value_resolves_byte_for_byte() {
     let var = unique("NONASCII");
@@ -63,6 +69,8 @@ fn a_non_ascii_utf8_value_resolves_byte_for_byte() {
     );
 }
 
+/// 1.5.5's `env` source refused only an EMPTY value; a whitespace-only value resolved, byte for byte,
+/// and still does.
 #[test]
 fn an_empty_value_is_refused_and_a_blank_one_resolves_as_in_1_5_5() {
     let (empty, blank) = (unique("EMPTY"), unique("BLANK"));
@@ -79,8 +87,8 @@ fn an_empty_value_is_refused_and_a_blank_one_resolves_as_in_1_5_5() {
     std::env::remove_var(&blank);
 }
 
-// Invalid UTF-8 is refused distinctly from unset,
-// and the raw value bytes never enter the refusal.
+/// A present value with invalid encoding is distinct from an absent variable, and its bytes never
+/// enter the refusal.
 #[cfg(unix)]
 #[test]
 fn a_mis_encoded_value_names_its_encoding_error_and_is_not_quoted() {
@@ -107,7 +115,7 @@ fn a_missing_or_blank_key_is_invalid() {
         &b""[..],
         br#"{"key":"  "}"#,
         br#"{"key":"\t\n"}"#,
-        // Unicode whitespace (raw and JSON-escaped) is treated as blank.
+        // codeaudit round 1: Unicode whitespace is blank too (raw, and as JSON escapes), never looked up.
         "{\"key\":\"\u{a0}\u{3000}\"}".as_bytes(),
         br#"{"key":"\u00a0\u3000"}"#,
         "{\"key\":\"\u{85}\"}".as_bytes(),
@@ -119,6 +127,8 @@ fn a_missing_or_blank_key_is_invalid() {
     }
 }
 
+/// 1.5.5 read the key with `.as_str()`, so a `key` that is not a JSON string is refused with the same
+/// text as a missing one.
 #[test]
 fn a_non_string_key_is_invalid_as_in_1_5_5() {
     for settings in [
@@ -134,6 +144,8 @@ fn a_non_string_key_is_invalid_as_in_1_5_5() {
     }
 }
 
+/// 1.5.5 passed the key to `std::env::var` untrimmed: a padded key does not find the variable and the
+/// "is unset" text names the padded key.
 #[test]
 fn a_key_is_not_trimmed_as_in_1_5_5() {
     let var = unique("PADDED");
@@ -148,6 +160,8 @@ fn a_key_is_not_trimmed_as_in_1_5_5() {
     std::env::remove_var(&var);
 }
 
+/// A key that is not a valid variable name (a NUL byte or `=`) is refused INVALID, never looked up (a
+/// lookup could match another variable's prefix), and never panics.
 #[test]
 fn a_key_with_nul_or_equals_is_invalid_not_a_panic() {
     for (k, shown) in [("A\u{0}B", "A\\0..."), ("A=B", "A=...")] {
@@ -163,6 +177,8 @@ fn a_key_with_nul_or_equals_is_invalid_not_a_panic() {
     }
 }
 
+/// A reference names its variable and nothing else: any other setting (a typo, a key meant for another
+/// source) is refused naming it, ahead of a missing or blank key.
 #[test]
 fn a_reference_naming_another_setting_is_invalid_naming_it() {
     for (settings, extra) in [
@@ -194,6 +210,8 @@ fn a_key_containing_equals_is_refused_not_resolved_as_another_variable() {
     std::env::remove_var(&var);
 }
 
+/// A pasted `NAME=value` line in place of a name: the refusal names the variable part only, so the value
+/// (the secret) never reaches the config error or the log.
 #[test]
 fn a_pasted_assignment_is_refused_without_echoing_its_value() {
     let fail = refusal(resolve(&key("API_KEY=sk-live-0123456789")));
@@ -202,6 +220,7 @@ fn a_pasted_assignment_is_refused_without_echoing_its_value() {
     assert!(fail.text().contains("'API_KEY=...'"), "{}", fail.text());
 }
 
+/// A name carrying line breaks is escaped in every refusal, so the text stays one line.
 #[test]
 fn names_with_line_breaks_are_escaped_in_every_refusal() {
     let unset = format!("{}\n\nZ", unique("NL"));
@@ -218,6 +237,7 @@ fn names_with_line_breaks_are_escaped_in_every_refusal() {
         assert!(!fail.text().contains('\n'), "{:?}", fail.text());
     }
     std::env::remove_var(&empty);
+    // The instance-settings refusal (`open`/`check`) names the setting too.
     let fail = refusal(settle(br#"{"x\n\ny":1}"#));
     assert_eq!(fail.code(), refused::R_CONFIG);
     assert!(!fail.text().contains('\n'), "{:?}", fail.text());
@@ -228,6 +248,7 @@ fn names_with_line_breaks_are_escaped_in_every_refusal() {
     );
 }
 
+/// A mis-encoded value refused under a name carrying line breaks: the refusal stays one line.
 #[cfg(unix)]
 #[test]
 fn a_mis_encoded_value_under_a_multi_line_name_is_refused_on_one_line() {
@@ -240,6 +261,8 @@ fn a_mis_encoded_value_under_a_multi_line_name_is_refused_on_one_line() {
     assert!(!fail.text().contains('\n'), "{:?}", fail.text());
 }
 
+/// Settings that are not one JSON object (bytes after the object included) are refused as a malformed
+/// reference.
 #[test]
 fn malformed_reference_settings_are_invalid() {
     for settings in [
@@ -250,6 +273,7 @@ fn malformed_reference_settings_are_invalid() {
         br#"{"key":"A",}"#,
         br#"{"key":"A"} x"#,
         br#"{"key":"A"}{"key":"B"}"#,
+        // A member that is not valid JSON, wherever it sits and whatever follows it.
         br#"{"key":"A","x":[tru]}"#,
         br#"{"key":"A","x":01}"#,
         br#"{"key":"A","x":{"y":}}"#,
@@ -270,6 +294,7 @@ fn malformed_reference_settings_are_invalid() {
     }
 }
 
+/// With several unknown settings the refusal names the first in byte order, wherever each was written.
 #[test]
 fn several_other_settings_name_the_first_in_byte_order() {
     for settings in [
@@ -286,6 +311,7 @@ fn several_other_settings_name_the_first_in_byte_order() {
     }
 }
 
+/// A `key` written twice is read as its last occurrence.
 #[test]
 fn a_repeated_key_is_read_as_its_last_occurrence() {
     let var = unique("TWICE");
@@ -303,6 +329,8 @@ fn a_repeated_key_is_read_as_its_last_occurrence() {
     std::env::remove_var(&var);
 }
 
+/// None or an empty object opens the source; a setting is refused naming it (the first in byte order when
+/// there are several), as are bytes that are not one JSON object.
 #[test]
 fn instance_settings_are_none_and_a_setting_is_refused_naming_it() {
     let text = |bytes: &[u8]| refusal(settle(bytes)).text().to_owned();
@@ -327,7 +355,8 @@ fn instance_settings_are_none_and_a_setting_is_refused_naming_it() {
     }
 }
 
-// CI runs --all-features (enabling dropped-in), so also pin the cfg expression directly.
+/// Only the image compiled into busbar states D_RESOLVES_OFFLINE (core refuses it from a dropped-in image).
+/// CI tests `--all-features`, which turns `dropped-in` on, so the declaration itself is pinned as well.
 #[test]
 fn only_the_linked_image_resolves_offline() {
     assert_eq!(
