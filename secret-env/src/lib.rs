@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Busbar Inc and contributors
 
-//! Environment-variable secret source (`kind: secret`): resolves `{ env: VAR }` to the variable's raw UTF-8 bytes.
+//! THE `env` SECRET SOURCE for busbar's `kind: secret` plugin family, on the MIN-3 plugin interface
+//! (`busbar_plugin_sdk`): `{ env: VAR }` resolves to the variable's value, byte for byte.
+//!
+//! The plugin decides nothing core owns: caching, TTL, wiping the host's copy, audit and cycle checks are
+//! custody's. What it states is declared in `describe`: the `env` shorthand (D_SUGAR), the instance schema
+//! (D_SCHEMA) and the schema of one reference (D_REF_SCHEMA), which core's binder judges at `--validate`, boot
+//! and apply with no plugin call (1.5.x's `check` slot is gone).
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -14,20 +20,28 @@ use busbar_plugin_sdk::typed::secret::{Role, Secret, Sugar, Value};
 use busbar_plugin_sdk::typed::{Ctx, Fail, Plugin};
 use sonic_rs::JsonValueTrait;
 
+/// The settings key the shorthand's value lands under (`{ env: X }` -> `settings.key`).
 const KEY: &str = "key";
+
+/// D_SCHEMA: the instance settings. None, or an empty object.
 const SETTINGS_SCHEMA: &str = include_str!("settings.schema.json");
+
+/// D_REF_SCHEMA: one reference's `settings`, exactly 1.5.x's `check` rules (the one allowed key, a non-blank
+/// name with no `=` and no NUL).
 const REF_SCHEMA: &str = include_str!("ref.schema.json");
 
-/// Plugin crate name.
+/// The plugin's name (the manifest name).
 pub const NAME: &str = env!("CARGO_PKG_NAME");
 
-/// Environment-variable secret source plugin.
+/// The plugin: the source holds nothing, the environment is the process's.
 #[derive(Debug)]
 pub struct Env;
 
 impl Plugin for Env {
     const SCHEMA: &'static str = SETTINGS_SCHEMA;
 
+    /// The 1.5.x settings are the current ones (see `settle`): judge them and serve. `check` is this too: the
+    /// source dials nothing, so it states no endpoint.
     fn open(_cx: Ctx<'_>, settings: &[u8]) -> Result<Self, Fail> {
         settle(settings).map(|()| Env)
     }
@@ -36,8 +50,11 @@ impl Plugin for Env {
 impl Secret for Env {
     type Pending = ();
     const REF_SCHEMA: &'static str = REF_SCHEMA;
-    // Only statically linked builds may resolve offline; core refuses D_RESOLVES_OFFLINE on dropped-in images.
+    /// No operator instance settings and no network: core may resolve its references at `--validate`. Only the
+    /// image compiled into busbar may say so; core refuses a dropped-in image that does.
     const OFFLINE: bool = !cfg!(feature = "dropped-in");
+    /// `{ env: VAR }`: the word (also the `module:` alias), the settings key its value lands under, the shown
+    /// placeholder, and what a refusal calls the value.
     const SUGAR: Option<Sugar> = Some(Sugar {
         word: "env",
         key: KEY,
@@ -47,6 +64,7 @@ impl Secret for Env {
         alias: true,
     });
 
+    /// `reference` is the reference's `settings` (`{"key":"VAR"}`): the value is the variable's bytes.
     fn resolve(
         &self,
         _cx: Ctx<'_>,
@@ -60,6 +78,7 @@ impl Secret for Env {
 
 busbar_plugin_sdk::typed_plugin!(Secret, Env, former_names: "env");
 
+/// The members of the one JSON object in `bytes`, treating blank input as an empty object.
 fn members(bytes: &[u8]) -> Option<sonic_rs::Object> {
     if bytes == b"{}" || bytes.iter().all(u8::is_ascii_whitespace) {
         return Some(sonic_rs::Object::new());
@@ -67,7 +86,15 @@ fn members(bytes: &[u8]) -> Option<sonic_rs::Object> {
     sonic_rs::from_slice(bytes).ok()
 }
 
-// Validates empty instance settings, reporting the first unknown key in byte order.
+/// Judge the instance settings (`bytes` as core binds them: empty, or one JSON object), for `open` and `check`.
+///
+/// This is also the source's whole migration (IF section 7.2, round 31). 1.5.x's instance settings were none,
+/// or `{}`, and a reference named its variable in its own `settings.key`: already the current shape. So there
+/// is nothing to convert, `open` answers no CONFIG and no CORE_CFG, and the instance holds no data, so no
+/// marker is read and nothing newer can exist.
+///
+/// # Errors
+/// REFUSED R_CONFIG for a setting (naming the first in byte order) or for bytes that are not one JSON object.
 fn settle(bytes: &[u8]) -> Result<(), Fail> {
     let Some(bag) = members(bytes) else {
         return Err(Fail::refused_because(
@@ -88,9 +115,15 @@ fn settle(bytes: &[u8]) -> Result<(), Fail> {
     }
 }
 
-// Resolves settings.key to a zeroizing buffer without echoing secret values in refusals.
+/// Resolve a reference's `settings` bytes to the named variable's value, byte for byte, in a wiped buffer.
+///
+/// # Errors
+/// R_INVALID for a missing, blank, `=`/NUL-containing or extra setting, a non-UTF-8 value or an empty value;
+/// R_NOT_FOUND for an unset variable. No refusal carries the value: a name is shown escaped, and a `key` is
+/// shown only up to its first `=` or NUL.
 fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
-    // Fast path for unescaped compact {"key":"..."}; escaped strings use the full parser.
+    // Borrow the name from the compact one-member object. Skip escaped strings so only the
+    // full parser decodes them. The string parser rejects extra members and invalid strings.
     if let Some(var) = settings
         .strip_prefix(br#"{"key":"#)
         .and_then(|value| value.strip_suffix(b"}"))
@@ -104,7 +137,7 @@ fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
             "secret module 'env': a reference's settings must be one JSON object (fail-closed)",
         ));
     };
-    // Track the last `key` and the lexicographically first unknown key.
+    // One pass: the variable (`key`, as last written) and the first other setting in byte order.
     let (mut var, mut other) = (None, None::<&str>);
     for (name, value) in &members {
         if name == KEY {
@@ -126,12 +159,13 @@ fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
     resolve_variable(var)
 }
 
-// Reject blank names and `=`/NUL (looking up `A=B` can match inside `A`'s value; refusals truncate at the bad byte).
+/// `var` (a `settings.key`) as an environment variable name: not blank, and no `=` or NUL (a lookup of `A=B`
+/// would answer with what follows `B=` in the value of `A`).
 fn checked_name(var: &str) -> Result<(), Fail> {
     if var.trim_start().is_empty() {
         return Err(missing_key());
     }
-    // `=` and NUL are ASCII, so the byte index is always a valid UTF-8 boundary.
+    // `=` and NUL are ASCII, so a byte scan finds the same (char-boundary) index as `find`.
     if let Some(at) = var.bytes().position(|b| matches!(b, b'=' | b'\0')) {
         let name = var[..at].escape_debug();
         let stop = if var.as_bytes()[at] == b'=' {
@@ -151,6 +185,7 @@ fn invalid(text: impl Into<Cow<'static, str>>) -> Fail {
     Fail::refused_because(refused::R_INVALID, text)
 }
 
+/// The refusal of a reference with no (or a blank, or a non-string) `settings.key`.
 fn missing_key() -> Fail {
     invalid(
         "secret module 'env' requires settings.key naming the environment variable \
@@ -158,8 +193,11 @@ fn missing_key() -> Fail {
     )
 }
 
+/// The value of the variable `name`, byte for byte, in a buffer that wipes itself as it drops (also on a
+/// refusal, so a refused value is wiped too).
 fn resolve_variable(name: &str) -> Result<SecureVec, Fail> {
     checked_name(name)?;
+    // The name is escaped only on a refusal: a resolve that succeeds never builds the shown name.
     let cannot = |code, why: &str| {
         let var = name.escape_debug();
         Fail::refused_because(
@@ -170,7 +208,7 @@ fn resolve_variable(name: &str) -> Result<SecureVec, Fail> {
     let Some(value) = std::env::var_os(name) else {
         return Err(cannot(refused::R_NOT_FOUND, "is unset"));
     };
-    // Adopt the OS allocation into SecureVec before validation so rejected values are still wiped on drop.
+    // The OS returns a complete allocation; adopt it before validation, without growing it.
     let bytes = SecureVec::from(value.into_encoded_bytes());
     if std::str::from_utf8(&bytes).is_err() {
         return Err(cannot(refused::R_INVALID, "is not valid UTF-8"));
