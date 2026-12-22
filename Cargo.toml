@@ -122,7 +122,6 @@ serde_urlencoded = "0.7"
 sha2 = "0.10"
 smallvec = "1"
 socket2 = { version = "0.6", features = ["all"] }
-sonic-rs = "0.5"
 stringprep = "=0.1.5"
 syn = { version = "2", features = ["full", "visit", "parsing", "printing"] }
 tar = { version = "0.4", default-features = false }
@@ -162,7 +161,6 @@ prost-build = { version = "0.14", default-features = false }
 protoc-bin-vendored = "3"
 redis = { version = "1", default-features = false, features = ["script"] }
 rusqlite = { version = "0.42", features = ["bundled"] }
-sonic-number = "=0.1.3"
 ulid = "1"
 
 [patch.crates-io]

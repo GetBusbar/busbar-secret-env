@@ -23,7 +23,7 @@ fn unique(tag: &str) -> String {
 fn key(var: &str) -> Vec<u8> {
     format!(
         r#"{{"key":{}}}"#,
-        sonic_rs::to_string(var).expect("a string encodes")
+        serde_json::to_string(var).expect("a string encodes")
     )
     .into_bytes()
 }
