@@ -116,6 +116,18 @@ fn raw_identifiers_and_following_names_are_scanned() {
 }
 
 #[test]
+fn aliased_and_grouped_module_imports_are_scanned() {
+    assert_eq!(
+        findings("use busbar_plugin_sdk::records as r; fn f(_: r::Writer) {}"),
+        ["fixture.rs:1: names `records`"]
+    );
+    assert_eq!(
+        findings("use busbar_plugin_sdk::{ffi as f, typed::Plugin}; fn g(_: f::LinkedPlugin) {}"),
+        ["fixture.rs:1: names `ffi`"]
+    );
+}
+
+#[test]
 fn line_numbers_include_escaped_newlines() {
     let src = r#"let _ = "first\
         second\
