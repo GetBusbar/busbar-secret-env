@@ -28,7 +28,7 @@ golden = ["busbar-plugin-sdk/host"]
 [dependencies]
 # The ONE busbar crate a plugin names, by the git tag in `.busbar-ref` (its commit is pinned in Cargo.lock).
 busbar-plugin-sdk = { workspace = true }
-sonic-rs = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true
@@ -36,4 +36,3 @@ workspace = true
 [dev-dependencies]
 jsonschema = { workspace = true }
 proc-macro2 = { workspace = true }
-serde_json = { workspace = true }

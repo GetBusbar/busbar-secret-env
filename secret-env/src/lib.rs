@@ -18,7 +18,6 @@ use busbar_plugin_sdk::fail::refused;
 use busbar_plugin_sdk::secure::SecureVec;
 use busbar_plugin_sdk::typed::secret::{Role, Secret, Sugar, Value};
 use busbar_plugin_sdk::typed::{Ctx, Fail, Plugin};
-use sonic_rs::JsonValueTrait;
 
 /// The settings key the shorthand's value lands under (`{ env: X }` -> `settings.key`).
 const KEY: &str = "key";
@@ -79,11 +78,11 @@ impl Secret for Env {
 busbar_plugin_sdk::typed_plugin!(Secret, Env, former_names: "env");
 
 /// The members of the one JSON object in `bytes`, treating blank input as an empty object.
-fn members(bytes: &[u8]) -> Option<sonic_rs::Object> {
+fn members(bytes: &[u8]) -> Option<serde_json::Map<String, serde_json::Value>> {
     if bytes == b"{}" || bytes.iter().all(u8::is_ascii_whitespace) {
-        return Some(sonic_rs::Object::new());
+        return Some(serde_json::Map::new());
     }
-    sonic_rs::from_slice(bytes).ok()
+    serde_json::from_slice(bytes).ok()
 }
 
 /// Judge the instance settings (`bytes` as core binds them: empty, or one JSON object), for `open` and `check`.
@@ -128,7 +127,7 @@ fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
         .strip_prefix(br#"{"key":"#)
         .and_then(|value| value.strip_suffix(b"}"))
         .filter(|value| value.first() == Some(&b'"') && !value.contains(&b'\\'))
-        .and_then(|value| sonic_rs::from_slice::<&str>(value).ok())
+        .and_then(|value| serde_json::from_slice::<&str>(value).ok())
     {
         return resolve_variable(var);
     }
@@ -142,8 +141,8 @@ fn resolve(settings: &[u8]) -> Result<SecureVec, Fail> {
     for (name, value) in &members {
         if name == KEY {
             var = value.as_str();
-        } else if other.is_none_or(|first| name < first) {
-            other = Some(name);
+        } else if other.is_none_or(|first| name.as_str() < first) {
+            other = Some(name.as_str());
         }
     }
     if let Some(other) = other {
