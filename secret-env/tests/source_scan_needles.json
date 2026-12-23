@@ -1,4 +1,6 @@
 [
+  "secret env:",
+  "secret module 'env'",
   "environment variable",
   "is unset"
 ]

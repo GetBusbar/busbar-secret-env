@@ -66,12 +66,20 @@ one JSON object are refused `R_CONFIG` (`settings: must be a JSON object`).
 
 ## Behavior
 
-**Validation before resolve.** The plugin declares the schema of one reference (`D_REF_SCHEMA`,
+**Validation.** The plugin declares the schema of one reference (`D_REF_SCHEMA`,
 [`secret-env/src/ref.schema.json`](secret-env/src/ref.schema.json)) and its instance schema (`D_SCHEMA`,
-[`secret-env/src/settings.schema.json`](secret-env/src/settings.schema.json)). Busbar validates every reference
-against the reference schema at `--validate`, at boot and at apply. It refuses a missing or non-string `key`,
-an empty key, a key made up entirely of Unicode whitespace (including U+0085), a key containing `=` or NUL,
-or any extra setting. `resolve` repeats these checks and returns `R_INVALID` on failure.
+[`secret-env/src/settings.schema.json`](secret-env/src/settings.schema.json)). Busbar reads both but, at the
+engine this repository pins, does not check settings against either:
+
+- **Instance settings** are judged by the plugin's own `open`/`check`, which `--validate` also runs for a
+  `secrets:` entry.
+- **References** are judged by `resolve`, before any environment lookup. It returns `R_INVALID` for a missing or
+  non-string `key`, an empty key, a key made up entirely of Unicode whitespace (including U+0085), a key
+  containing `=` or NUL, or any extra setting.
+
+`busbar --validate` checks only that a reference's module is available. A malformed reference (for example
+`settings: { kye: OPENAI_KEY }`) passes `--validate` and is refused when it is resolved, so do not rely on
+`--validate` alone to catch one.
 
 **Resolve results.**
 
