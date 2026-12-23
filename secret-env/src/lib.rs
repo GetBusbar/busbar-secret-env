@@ -6,8 +6,9 @@
 //!
 //! The plugin decides nothing core owns: caching, TTL, wiping the host's copy, audit and cycle checks are
 //! custody's. What it states is declared in `describe`: the `env` shorthand (D_SUGAR), the instance schema
-//! (D_SCHEMA) and the schema of one reference (D_REF_SCHEMA), which core's binder judges at `--validate`, boot
-//! and apply with no plugin call (1.5.x's `check` slot is gone).
+//! (D_SCHEMA) and the schema of one reference (D_REF_SCHEMA). Core reads both schemas but, at the pinned engine,
+//! applies neither: `open`/`check` judges the instance settings and `resolve` judges each reference, so
+//! `--validate` does not refuse a malformed reference.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
