@@ -355,6 +355,49 @@ fn instance_settings_are_none_and_a_setting_is_refused_naming_it() {
     }
 }
 
+/// The engine proves a caller never receives this source's refusals by scanning its answers for the needles
+/// `build.rs` publishes, ASCII case-insensitively. So every refusal of `resolve` holds a needle, and every
+/// needle is held by a refusal: one that matches nothing proves nothing.
+#[test]
+fn the_published_scan_needles_cover_every_refusal_of_resolve() {
+    let needles: Vec<String> =
+        serde_json::from_str(include_str!("../../tests/source_scan_needles.json"))
+            .expect("a JSON list of strings");
+    let text = |settings: &[u8]| refusal(resolve(settings)).text().to_ascii_lowercase();
+    let mut texts = vec![
+        text(b"[1]"),
+        text(br#"{"kye":"X"}"#),
+        text(b"{}"),
+        text(&key("A=B")),
+        text(&key(&unique("SCAN_UNSET"))),
+    ];
+    let empty = unique("SCAN_EMPTY");
+    std::env::set_var(&empty, "");
+    texts.push(text(&key(&empty)));
+    std::env::remove_var(&empty);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let var = unique("SCAN_NOTUTF8");
+        std::env::set_var(&var, std::ffi::OsStr::from_bytes(b"ab\xffcd"));
+        texts.push(text(&key(&var)));
+        std::env::remove_var(&var);
+    }
+    let holds = |text: &str, needle: &str| text.contains(&needle.to_ascii_lowercase());
+    for text in &texts {
+        assert!(
+            needles.iter().any(|needle| holds(text, needle)),
+            "no needle matches the refusal: {text}"
+        );
+    }
+    for needle in &needles {
+        assert!(
+            texts.iter().any(|text| holds(text, needle)),
+            "the needle matches no refusal: {needle}"
+        );
+    }
+}
+
 /// Only the image compiled into busbar states D_RESOLVES_OFFLINE (core refuses it from a dropped-in image).
 /// CI tests `--all-features`, which turns `dropped-in` on, so the declaration itself is pinned as well.
 #[test]

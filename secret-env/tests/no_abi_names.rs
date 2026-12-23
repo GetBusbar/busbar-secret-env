@@ -147,6 +147,50 @@ fn aliased_and_grouped_module_imports_are_scanned() {
     );
 }
 
+/// The secret kind's own raw wire module is refused at the SDK root (`secret`) and by its full path
+/// (`kinds::secret`), however it is imported; the typed interface's `typed::secret` is not.
+#[test]
+fn the_secret_kinds_wire_module_is_scanned() {
+    for (src, word) in [
+        (
+            "use busbar_plugin_sdk::secret::{SugarRec, SUGAR_ALIAS};",
+            "secret",
+        ),
+        (
+            "const F: u32 = busbar_plugin_sdk::kinds::secret::F_LEASE_S;",
+            "kinds",
+        ),
+        (
+            "fn f() { busbar_plugin_sdk::r#secret::resolves_offline(d); }",
+            "secret",
+        ),
+        (
+            "use busbar_plugin_sdk::{fail::Fail, secret as s};",
+            "secret",
+        ),
+        ("use {busbar_plugin_sdk::{{secret::tag}}};", "secret"),
+        ("use busbar_plugin_sdk::*;", "busbar_plugin_sdk::*"),
+        ("use busbar_plugin_sdk as sdk;", "busbar_plugin_sdk as"),
+        (
+            "use busbar_plugin_sdk::{self as sdk};",
+            "busbar_plugin_sdk as",
+        ),
+    ] {
+        let want = format!("fixture.rs:1: names `{word}`");
+        assert!(findings(src).contains(&want), "{src}: {:?}", findings(src));
+    }
+    for src in [
+        "use busbar_plugin_sdk::typed::secret::{Role, Secret, Sugar, Value};",
+        "use busbar_plugin_sdk::{fail::Fail, typed::{self, secret}};",
+        "use busbar_plugin_sdk::typed::{secret, Plugin};",
+        "use busbar_plugin_sdk::fail::*;",
+        "busbar_plugin_sdk::export!(secret::PLUGIN);",
+        "fn f(secret: u8) -> u8 { secret * 2 }",
+    ] {
+        assert!(findings(src).is_empty(), "{src}: {:?}", findings(src));
+    }
+}
+
 #[test]
 fn module_names_outside_import_paths_are_ignored() {
     for src in [
