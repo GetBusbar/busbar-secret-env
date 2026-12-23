@@ -7,8 +7,10 @@ use std::path::Path;
 
 use proc_macro2::{Spacing, TokenStream, TokenTree};
 
+const ROOT: &str = "busbar_plugin_sdk";
+
 const MODULES: &[&str] = &[
-    "records", "ffi", "types", "call", "wire", "__wire", "bridge", "tag",
+    "records", "ffi", "types", "call", "wire", "__wire", "bridge", "tag", "kinds",
 ];
 const ITEMS: &[&str] = &[
     "Call",
@@ -21,15 +23,35 @@ const ITEMS: &[&str] = &[
 ];
 
 /// `in_use` is true while the stream is part of a `use` item, where a module is named without a
-/// following `::` when it is aliased or is the last segment.
-fn scan_tokens(stream: TokenStream, path: &Path, mut in_use: bool, found: &mut Vec<String>) {
+/// following `::` when it is aliased or is the last segment. `at_root` is true when the stream is the
+/// group of a `busbar_plugin_sdk::{..}` import, so each of its members is a path from the SDK root.
+fn scan_tokens(
+    stream: TokenStream,
+    path: &Path,
+    mut in_use: bool,
+    at_root: bool,
+    found: &mut Vec<String>,
+) {
     let tokens: Vec<_> = stream.into_iter().collect();
     let mut tokens = tokens.iter();
     let mut after_as = false;
+    // Whether the next token directly follows `busbar_plugin_sdk::`.
+    let mut root_next = at_root;
     while let Some(token) = tokens.next() {
+        let from_root = std::mem::replace(&mut root_next, false);
         let ident = match token {
             TokenTree::Group(group) => {
-                scan_tokens(group.stream(), path, in_use, found);
+                scan_tokens(group.stream(), path, in_use, from_root, found);
+                continue;
+            }
+            TokenTree::Punct(p) if p.as_char() == ',' => {
+                root_next = at_root;
+                continue;
+            }
+            // A glob import of the SDK root brings its wire modules in unnamed.
+            TokenTree::Punct(p) if p.as_char() == '*' && from_root => {
+                let line = p.span().start().line;
+                found.push(format!("{}:{line}: names `{ROOT}::*`", path.display()));
                 continue;
             }
             TokenTree::Punct(p) if p.as_char() == ';' => {
@@ -62,14 +84,29 @@ fn scan_tokens(stream: TokenStream, path: &Path, mut in_use: bool, found: &mut V
             [TokenTree::Punct(a), TokenTree::Punct(b), ..]
                 if a.as_char() == ':' && a.spacing() == Spacing::Joint && b.as_char() == ':'
         );
+        let line = ident.span().start().line;
+        // An alias of the SDK root would hide every path that starts at it.
+        if (word == ROOT || (from_root && word == "self"))
+            && matches!(tokens.as_slice().first(), Some(TokenTree::Ident(next)) if next == "as")
+        {
+            found.push(format!("{}:{line}: names `{ROOT} as`", path.display()));
+            continue;
+        }
+        if word == ROOT && path_next {
+            tokens.next();
+            tokens.next();
+            root_next = true;
+            continue;
+        }
         let need_need = word == "need"
             && matches!(
                 tokens.as_slice().get(2),
                 Some(TokenTree::Ident(next)) if next == "need" || next == "r#need"
             );
         let module = MODULES.contains(&word) && (path_next || (in_use && !is_alias));
-        if ITEMS.contains(&word) || module || (path_next && need_need) {
-            let line = ident.span().start().line;
+        // `secret` at the SDK root is this kind's raw wire module; `typed::secret` is the typed interface.
+        let raw_kind = from_root && word == "secret";
+        if ITEMS.contains(&word) || module || raw_kind || (path_next && need_need) {
             found.push(format!("{}:{line}: names `{word}`", path.display()));
         }
     }
@@ -96,7 +133,7 @@ fn scan(dir: &Path, found: &mut Vec<String>) {
         let stream = src
             .parse()
             .unwrap_or_else(|err| panic!("cannot tokenize {}: {err}", path.display()));
-        scan_tokens(stream, &path, false, found);
+        scan_tokens(stream, &path, false, false, found);
     }
 }
 
@@ -105,6 +142,7 @@ fn findings(src: &str) -> Vec<String> {
     scan_tokens(
         src.parse().expect("valid fixture"),
         Path::new("fixture.rs"),
+        false,
         false,
         &mut found,
     );
